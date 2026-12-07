@@ -24,5 +24,23 @@ class PackagingTests(unittest.TestCase):
         self.assertIn("packaging/provision.py", (ROOT / "packaging/postinst").read_text())
 
 
+    def test_no_case_insensitive_path_collisions(self):
+        seen = {}
+        for path in sorted(ROOT.rglob("*")):
+            if ".git" in path.parts or "__pycache__" in path.parts:
+                continue
+            rel = path.relative_to(ROOT).as_posix()
+            key = rel.lower()
+            self.assertNotIn(key, seen, f"Case-insensitive collision: {seen.get(key)} vs {rel}")
+            seen[key] = rel
+
+    def test_windows_installers_reference_distinct_scripts(self):
+        self.assertTrue((ROOT / "packaging/windows/mavis-native.iss").is_file())
+        self.assertTrue((ROOT / "packaging/windows/mavis-wsl.iss").is_file())
+        self.assertIn("packaging/windows/mavis-native.iss",
+                      (ROOT / "packaging/windows/build.ps1").read_text(encoding="utf-8"))
+        self.assertIn("packaging/windows/mavis-wsl.iss",
+                      (ROOT / ".github/workflows/release-crossplatform.yml").read_text(encoding="utf-8"))
+
 if __name__ == "__main__":
     unittest.main()

@@ -73,7 +73,7 @@ jobs:
         run: |
           $compiler = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
           if (!(Test-Path $compiler)) { throw 'Inno Setup compiler missing' }
-          & $compiler packaging/windows/mavis.iss
+          & $compiler packaging/windows/mavis-wsl.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed: $LASTEXITCODE" }
           if (!(Test-Path dist/MAVIS-Setup-0.2.0-Windows.exe)) { throw 'Installer output missing' }
       - uses: actions/upload-artifact@v4
