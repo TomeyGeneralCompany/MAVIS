@@ -84,7 +84,11 @@ class PackagingTests(unittest.TestCase):
 
     def test_kaios_packages_build_cleanly(self):
         import json, tempfile, zipfile
-        from packaging.kaios.build_kaios import build as build_kaios
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('build_kaios', ROOT / 'packaging/kaios/build_kaios.py')
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        build_kaios = mod.build
         ast.parse((ROOT / "packaging/kaios/build_kaios.py").read_text(encoding="utf-8"))
         m2 = json.loads((ROOT / "packaging/kaios/app/manifest.webapp").read_text(encoding="utf-8"))
         m3 = json.loads((ROOT / "packaging/kaios/app/manifest.webmanifest").read_text(encoding="utf-8"))
