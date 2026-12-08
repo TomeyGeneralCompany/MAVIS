@@ -1,24 +1,46 @@
-"""Native paths, process locks and scheduling for supported desktops."""
+"""Native paths, process locks, and scheduling for Windows, macOS, Linux, ChromeOS, and Android."""
 import os
 from pathlib import Path
+import plistlib
 import subprocess
 import sys
 
 WINDOWS = sys.platform == 'win32'
+MACOS = sys.platform == 'darwin'
+ANDROID = bool(os.environ.get('ANDROID_ROOT') or os.environ.get('TERMUX_VERSION') or Path('/system/build.prop').exists())
+CHROMEOS = Path('/dev/.cros_milestone').exists()
+
 
 def workspace():
-    default = Path(os.environ.get('LOCALAPPDATA') or Path.home()) / 'MAVIS' / 'data' if WINDOWS else Path.home() / '.tomey-media'
+    if WINDOWS:
+        default = Path(os.environ.get('LOCALAPPDATA') or Path.home()) / 'MAVIS' / 'data'
+    elif MACOS:
+        default = Path.home() / 'Library' / 'Application Support' / 'MAVIS' / 'data'
+    elif ANDROID:
+        default = Path.home() / 'MAVIS' / 'data'
+    else:
+        default = Path.home() / '.tomey-media'
     return Path(os.environ.get('TUBE_WORKSPACE', default)).expanduser().resolve()
 
+
 def voice_engine():
-    default = workspace().parent / 'voice' if WINDOWS else Path.home() / '.local/share/tomey-media-voice'
+    if WINDOWS:
+        default = workspace().parent / 'voice'
+    elif MACOS:
+        default = Path.home() / 'Library' / 'Application Support' / 'MAVIS' / 'voice'
+    elif ANDROID:
+        default = Path.home() / 'MAVIS' / 'voice'
+    else:
+        default = Path.home() / '.local/share/tomey-media-voice'
     return Path(os.environ.get('VOICE_ENGINE_DIR', default)).expanduser()
+
 
 def voice_binary():
     engine = voice_engine()
     if WINDOWS:
         return engine / 'source/build/Release/qwen-tts.exe'
     return engine / 'source/build/qwen-tts'
+
 
 def lock_file(stream):
     if WINDOWS:
@@ -32,6 +54,7 @@ def lock_file(stream):
         import fcntl
         fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
+
 def runner_busy(root):
     try:
         with (root / 'mavis.lock').open('a+b') as stream:
@@ -40,11 +63,41 @@ def runner_busy(root):
         return True
     return False
 
+
 def enable_windows_schedule(root):
     # Run only in this user's interactive session, where OAuth and local models live.
-    action = subprocess.list2cmdline([sys.executable, '-X', 'utf8', str(Path(__file__).resolve().parents[1] / 'windows_launcher.py'), '--tick', '--workspace', str(root)])
-    subprocess.run(['schtasks.exe', '/Create', '/TN', 'MAVIS Production', '/TR', action,
-                    '/SC', 'MINUTE', '/MO', '5', '/IT', '/F'], check=True)
+    action = subprocess.list2cmdline([
+        sys.executable, '-X', 'utf8',
+        str(Path(__file__).resolve().parents[1] / 'windows_launcher.py'),
+        '--tick', '--workspace', str(root),
+    ])
+    subprocess.run([
+        'schtasks.exe', '/Create', '/TN', 'MAVIS Production', '/TR', action,
+        '/SC', 'MINUTE', '/MO', '5', '/IT', '/F',
+    ], check=True)
+
+
+def enable_macos_schedule(root):
+    """Install a per-user launchd agent to run MAVIS scheduled ticks every 5 minutes."""
+    agents = Path.home() / 'Library' / 'LaunchAgents'
+    agents.mkdir(parents=True, exist_ok=True)
+    plist_path = agents / 'com.tomeygeneral.mavis.plist'
+    launcher = str(Path(__file__).resolve().parents[1] / 'packaging/macos/macos_launcher.py')
+    plist = {
+        'Label': 'com.tomeygeneral.mavis',
+        'ProgramArguments': [sys.executable, '-X', 'utf8', launcher, '--tick'],
+        'EnvironmentVariables': {'TUBE_WORKSPACE': str(root)},
+        'StartInterval': 300,
+        'RunAtLoad': False,
+        'StandardOutPath': str(Path(root) / 'mavis-launchd.log'),
+        'StandardErrorPath': str(Path(root) / 'mavis-launchd.log'),
+    }
+    with plist_path.open('wb') as handle:
+        plistlib.dump(plist, handle)
+    subprocess.run(['launchctl', 'unload', str(plist_path)], check=False)
+    subprocess.run(['launchctl', 'load', '-w', str(plist_path)], check=True)
+    return plist_path
+
 
 def load_env_file(path):
     """Load simple KEY=VALUE pairs from a .env file without overriding existing env vars."""

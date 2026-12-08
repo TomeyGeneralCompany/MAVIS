@@ -58,4 +58,10 @@ WINDOWS DESKTOP INSTALLATION (Windows 10/11 x64)
   and activate with your one-time hardware-locked MAV1 license key.
 
 MACOS
-  Not supported in this release.
+  See packaging/macos/INSTALL.txt (native MAVIS.app / MAVIS-macOS.dmg).
+
+CHROMEOS
+  See packaging/chromeos/INSTALL.txt (Crostini mavis-chromeos.deb).
+
+ANDROID
+  See packaging/android/INSTALL.txt (Termux local engine + Android wrapper app).

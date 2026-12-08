@@ -165,12 +165,11 @@ def produce(job, cfg, editorial=None, upload=False, publish_at=None, self_test=F
                 if not topic:
                     raise ValueError('Enter a topic or provide a script.')
                 packet = {'sources': []} if os.getenv('TUBE_OFFLINE') == '1' else collect_evidence()
-                from mavis.patristic_sources import GUIDES, is_patristic, passages
+                from mavis.patristic_sources import is_patristic, passages
                 if is_patristic(topic):
-                    primary = passages(topic)
-                    if not primary:
-                        raise ValueError('No local patristic passages match this topic.')
-                    packet.update(patristic=primary, guides=GUIDES)
+                    primary = passages(topic, root=ROOT)
+                    if primary:
+                        packet.update(patristic=primary)
                 atomic_json(directory / 'research.json', packet)
                 content = write_mascot_content(topic, packet)
                 content['topic'] = topic
@@ -187,9 +186,11 @@ def produce(job, cfg, editorial=None, upload=False, publish_at=None, self_test=F
                 lookup = ' '.join(str(content.get(field, '')) for field in ('topic', 'title'))
                 if not is_patristic(lookup):
                     lookup = subject
-                sources = validate_citations(content, passages(lookup), infer=True)
-                attach_sources(content, sources)
-                atomic_json(state_path, state)
+                local_sources = passages(lookup, root=ROOT)
+                if local_sources:
+                    sources = validate_citations(content, local_sources, infer=True)
+                    attach_sources(content, sources)
+                    atomic_json(state_path, state)
             review(content)
         audio = directory / ('narration.mp3' if self_test else 'narration.wav')
         legacy_audio = directory / 'narration.mp3'
@@ -311,6 +312,8 @@ def main():
                 raise RuntimeError('Complete a successful --upload-private test before enabling public scheduling')
             if WINDOWS:
                 enable_windows_schedule(ROOT)
+            elif MACOS:
+                enable_macos_schedule(ROOT)
             else:
                 timer = cfg.get('scheduler_timer')
                 if not isinstance(timer, str) or not timer.endswith('.timer') or not timer[0].isalnum() or '/' in timer:

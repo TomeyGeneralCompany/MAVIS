@@ -189,5 +189,22 @@ class ActivationTests(unittest.TestCase):
         self.assertIn("VALID one-time perpetual MAVIS license", verify_res.stdout)
 
 
+    def test_macos_and_android_hardware_locks(self):
+        ioreg = '"IOPlatformUUID" = "12345678-1234-1234-1234-123456789ABC"\n"IOPlatformSerialNumber" = "C02TEST12345"'
+        with patch("mavis.activation.os.name", "posix"), \
+             patch("mavis.activation.sys.platform", "darwin"), \
+             patch("mavis.activation._run_probe", side_effect=[ioreg, "Mac15,6"]):
+            mac_code = machine_code()
+            self.assertEqual(len(mac_code), 64)
+
+        with patch("mavis.activation.os.name", "posix"), \
+             patch("mavis.activation.sys.platform", "linux"), \
+             patch("mavis.activation._is_android", return_value=True), \
+             patch("mavis.activation._run_probe", side_effect=["Google", "Pixel 9", "tensor", "gs201", "fp1", "0123456789abcdef"]):
+            android_code = machine_code()
+            self.assertEqual(len(android_code), 64)
+            self.assertNotEqual(mac_code, android_code)
+
+
 if __name__ == "__main__":
     unittest.main()

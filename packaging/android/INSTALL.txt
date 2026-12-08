@@ -1,0 +1,19 @@
+MAVIS for Android (arm64, 8 GB+ RAM recommended)
+
+Because Android sandboxes do not allow standard Play Store APKs to run desktop
+C++ AI daemons directly, MAVIS on Android uses two pieces:
+
+1. Local Termux Runtime (runs Python, FFmpeg, qwen-tts, and MAVIS locally):
+   - Install Termux (from F-Droid) on your Android device.
+   - Copy the MAVIS folder onto your device and run:
+       bash packaging/android/install-termux.sh
+   - Start MAVIS anytime with:
+       mavis
+   - Note: Local Qwen3 script writing requires Ollama (or you can supply your
+     own script in the studio while using local Qwen voice + FFmpeg rendering).
+
+2. Android App Wrapper (packaging/android/app/):
+   - Open packaging/android/app in Android Studio (or run ./gradlew assembleRelease)
+     to build the MAVIS Android APK.
+   - The APK wraps http://127.0.0.1:8765 strictly on loopback with no external
+     cleartext traffic allowed.

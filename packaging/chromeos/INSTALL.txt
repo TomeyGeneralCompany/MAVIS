@@ -1,0 +1,10 @@
+MAVIS for ChromeOS (Chromebooks with Linux / Crostini)
+
+1. Enable Linux development environment in ChromeOS Settings -> Developers
+   (allocate at least 15 GB of disk space for local AI models).
+2. Download mavis-chromeos.deb (built via: python3 packaging/chromeos/build_deb.py).
+3. Double-click mavis-chromeos.deb in the ChromeOS Files app and choose
+   "Install with Linux".
+4. Open MAVIS from the ChromeOS App Launcher -> Linux apps. Chrome opens the
+   local studio automatically with your Hardware Device Code.
+5. Paste your one-time perpetual MAV1 license key to activate permanently.

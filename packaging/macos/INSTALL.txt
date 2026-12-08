@@ -1,0 +1,13 @@
+MAVIS for macOS 13+ (Apple Silicon and Intel)
+
+1. Open MAVIS-macOS.dmg and drag MAVIS.app into Applications.
+2. Double-click "MAVIS Setup.command" once to install/verify FFmpeg, Ollama,
+   the local Qwen3 writer model, and the native Qwen voice engine + models
+   (requires internet and ~5 GB of free disk space).
+3. Open MAVIS from Applications. Your browser will display your macOS Hardware
+   Device Code (bound to IOPlatformUUID and hardware model).
+4. Paste your one-time perpetual MAV1 license key (or signed JSON) to unlock
+   MAVIS permanently on this Mac. No recurring subscription is required.
+
+Data directory:  ~/Library/Application Support/MAVIS/data
+Voice models:    ~/Library/Application Support/MAVIS/voice

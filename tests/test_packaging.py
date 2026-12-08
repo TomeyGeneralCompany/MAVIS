@@ -57,5 +57,30 @@ class PackagingTests(unittest.TestCase):
             seen[key] = rel
 
 
+    def test_all_platform_wrappers_present_and_valid(self):
+        import xml.etree.ElementTree as ET
+        for py_rel in (
+            "packaging/macos/macos_launcher.py",
+            "packaging/macos/provision.py",
+            "packaging/chromeos/build_deb.py",
+        ):
+            ast.parse((ROOT / py_rel).read_text(encoding="utf-8"))
+        for sh_rel in (
+            "packaging/macos/build_dmg.sh",
+            "packaging/chromeos/chromeos-launch.sh",
+            "packaging/android/install-termux.sh",
+            "packaging/android/mavis-android.sh",
+        ):
+            self.assertTrue((ROOT / sh_rel).is_file(), f"Missing {sh_rel}")
+        for xml_rel in (
+            "packaging/android/app/app/src/main/AndroidManifest.xml",
+            "packaging/android/app/app/src/main/res/xml/network_security_config.xml",
+        ):
+            ET.fromstring((ROOT / xml_rel).read_text(encoding="utf-8"))
+        self.assertTrue((ROOT / "packaging/android/app/app/src/main/java/com/tomeygeneral/mavis/MainActivity.kt").is_file())
+        self.assertTrue((ROOT / ".github/workflows/macos-installer.yml").is_file())
+        self.assertTrue((ROOT / ".github/workflows/windows-installer.yml").is_file())
+
+
 if __name__ == "__main__":
     unittest.main()

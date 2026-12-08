@@ -8,6 +8,8 @@ import platform
 import re
 import secrets
 import socket
+import subprocess
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -309,11 +311,94 @@ def _windows_hardware_anchors():
     return anchors
 
 
+def _run_probe(cmd):
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=5, check=False)
+        return res.stdout if res.returncode == 0 else ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _macos_hardware_anchors():
+    """Collect deterministic macOS IOPlatformUUID + hardware model anchors."""
+    ioreg_out = _run_probe(["ioreg", "-rd1", "-c", "IOPlatformExpertDevice"])
+    uuid_match = re.search(r'"IOPlatformUUID"\s*=\s*"([0-9A-Fa-f-]+)"', ioreg_out)
+    if not uuid_match:
+        raise ActivationRequired("macOS hardware identifier unavailable.", code="hardware_unavailable")
+    platform_uuid = uuid_match.group(1).replace("-", "").lower()
+    if len(platform_uuid) != 32 or any(c not in "0123456789abcdef" for c in platform_uuid):
+        raise ActivationRequired("macOS hardware identifier is invalid.", code="hardware_unavailable")
+    anchors = {"platform_uuid": platform_uuid, "arch": _clean_anchor(platform.machine())}
+    serial_match = re.search(r'"IOPlatformSerialNumber"\s*=\s*"([^"]+)"', ioreg_out)
+    if serial_match:
+        serial = _clean_anchor(serial_match.group(1))
+        if serial:
+            anchors["serial"] = serial
+    model = _clean_anchor(_run_probe(["sysctl", "-n", "hw.model"]))
+    if model:
+        anchors["hw_model"] = model
+    return anchors
+
+
+def _is_android():
+    return bool(
+        os.environ.get("ANDROID_ROOT")
+        or os.environ.get("TERMUX_VERSION")
+        or Path("/system/build.prop").exists()
+    )
+
+
+def _android_hardware_anchors():
+    """Collect deterministic Android/Termux hardware + device identity anchors."""
+    anchors = {"arch": _clean_anchor(platform.machine())}
+    for prop, key in (
+        ("ro.product.manufacturer", "manufacturer"),
+        ("ro.product.model", "model"),
+        ("ro.hardware", "hardware"),
+        ("ro.board.platform", "board"),
+        ("ro.build.fingerprint", "build_fp"),
+    ):
+        val = _clean_anchor(_run_probe(["getprop", prop]))
+        if val:
+            anchors[key] = val
+
+    android_id = _clean_anchor(_run_probe(["settings", "get", "secure", "android_id"]))
+    if android_id and re.fullmatch(r"[0-9a-f]{16,64}", android_id):
+        anchors["android_id"] = android_id
+    else:
+        # Termux/Linux fallback identifier (created during Termux setup with 0600 permissions)
+        prefix = os.environ.get("PREFIX", "")
+        candidates = [Path(prefix) / "etc/machine-id"] if prefix else []
+        candidates.extend((MACHINE_ID, DBUS_MACHINE_ID))
+        for candidate in candidates:
+            try:
+                raw = candidate.read_text(encoding="ascii").strip().lower()
+                if len(raw) == 32 and all(c in "0123456789abcdef" for c in raw):
+                    anchors["machine_id"] = raw
+                    break
+            except OSError:
+                continue
+
+    if "android_id" not in anchors and "machine_id" not in anchors:
+        raise ActivationRequired("Android device identifier unavailable.", code="hardware_unavailable")
+    return anchors
+
+
 def hardware_anchors(machine_file=None):
     """Return the normalized dictionary of hardware anchors bound into machine_code()."""
-    if machine_file is None and os.name == "nt":
+    if machine_file is not None:
+        return _linux_hardware_anchors(machine_file=machine_file)
+    if os.name == "nt":
         return _windows_hardware_anchors()
-    return _linux_hardware_anchors(machine_file=machine_file)
+    if sys.platform == "darwin":
+        return _macos_hardware_anchors()
+    if _is_android():
+        return _android_hardware_anchors()
+    anchors = _linux_hardware_anchors(machine_file=None)
+    cros = _read_text_quiet("/dev/.cros_milestone")
+    if cros:
+        anchors["chromeos"] = cros
+    return anchors
 
 
 def machine_code(machine_file=None):
@@ -325,12 +410,16 @@ def machine_code(machine_file=None):
 
 def _legacy_machine_code(machine_file=None):
     """Compute legacy v1 machine code (single OS ID) only for backward compatibility with v1 licenses."""
-    if machine_file is None and os.name == "nt":
-        anchors = _windows_hardware_anchors()
-        value = anchors["machine_guid"]
-    else:
-        anchors = _linux_hardware_anchors(machine_file=machine_file)
-        value = anchors["machine_id"]
+    anchors = hardware_anchors(machine_file=machine_file)
+    value = (
+        anchors.get("machine_guid")
+        or anchors.get("machine_id")
+        or anchors.get("platform_uuid")
+        or anchors.get("android_id")
+        or ""
+    )
+    if not value:
+        raise ActivationRequired("Machine identifier unavailable.", code="hardware_unavailable")
     return hashlib.sha256(("mavis-device-v1:" + value).encode("ascii")).hexdigest()
 
 

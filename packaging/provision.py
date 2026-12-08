@@ -59,10 +59,16 @@ def ollama():
             installer = Path(temp) / "ollama-install.sh"
             download("https://ollama.com/install.sh", installer)
             command("sh", installer)
+    started = False
     if shutil.which("systemctl") and Path("/run/systemd/system").exists():
-        command("systemctl", "enable", "--now", "ollama.service")
-    else:
-        raise RuntimeError("Ollama requires a running systemd service on supported Debian desktops.")
+        try:
+            command("systemctl", "enable", "--now", "ollama.service")
+            started = True
+        except subprocess.CalledProcessError:
+            started = False
+    if not started:
+        # ChromeOS Crostini and container desktops may not permit systemd service activation.
+        subprocess.Popen(["ollama", "serve"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     for attempt in range(30):
         try:
             with urlopen("http://127.0.0.1:11434/api/tags", timeout=3):
