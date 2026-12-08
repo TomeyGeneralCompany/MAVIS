@@ -45,3 +45,23 @@ def enable_windows_schedule(root):
     action = subprocess.list2cmdline([sys.executable, '-X', 'utf8', str(Path(__file__).resolve().parents[1] / 'windows_launcher.py'), '--tick', '--workspace', str(root)])
     subprocess.run(['schtasks.exe', '/Create', '/TN', 'MAVIS Production', '/TR', action,
                     '/SC', 'MINUTE', '/MO', '5', '/IT', '/F'], check=True)
+
+def load_env_file(path):
+    """Load simple KEY=VALUE pairs from a .env file without overriding existing env vars."""
+    try:
+        lines = Path(path).read_text(encoding='utf-8').splitlines()
+    except OSError:
+        return
+    for raw in lines:
+        line = raw.strip()
+        if not line or line.startswith('#') or '=' not in line:
+            continue
+        key, value = line.split('=', 1)
+        key = key.strip()
+        if key.startswith('export '):
+            key = key[7:].strip()
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in ('"', "'"):
+            value = value[1:-1]
+        if key:
+            os.environ.setdefault(key, value)

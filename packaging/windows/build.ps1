@@ -28,7 +28,6 @@ Checked cmake @('-S','build/windows/qwen','-B','build/windows/qwen/build','-A','
 Checked cmake @('--build','build/windows/qwen/build','--config','Release','--target','qwen-tts','-j','2')
 New-Item -ItemType Directory -Force "$app/voice/source/build/Release" | Out-Null
 Get-ChildItem build/windows/qwen/build -Recurse -File | Where-Object { $_.Extension -in '.exe','.dll' } | Copy-Item -Destination "$app/voice/source/build/Release"
-Copy-Item build/windows/qwen/LICENSE "$app/voice/ENGINE-LICENSE.txt"
 # FFmpeg is NOT bundled inside the MAVIS installer (avoids redistributing GPL binaries).
 # MAVIS Setup (packaging/windows/provision.py) installs FFmpeg on the user's computer if needed.
 # Verify the shipped interpreter imports the real sources and intact guards.

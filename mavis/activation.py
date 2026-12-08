@@ -15,22 +15,6 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 import uuid
 
-try:
-    from cryptography.exceptions import InvalidSignature
-    from cryptography.hazmat.primitives import serialization as _crypto_serialization
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import (
-        Ed25519PrivateKey as _CryptoEd25519PrivateKey,
-        Ed25519PublicKey as _CryptoEd25519PublicKey,
-    )
-    from cryptography.hazmat.primitives.serialization import (
-        load_pem_private_key as _load_pem_private_key,
-        load_pem_public_key as _load_pem_public_key,
-    )
-    _HAS_CRYPTOGRAPHY = True
-except ImportError:
-    InvalidSignature = ValueError
-    _HAS_CRYPTOGRAPHY = False
-
 PUBLIC_KEY = Path(__file__).with_name("activation-public.pem")
 MACHINE_ID = Path("/etc/machine-id")
 DBUS_MACHINE_ID = Path("/var/lib/dbus/machine-id")
@@ -41,7 +25,7 @@ LICENSE_TYPE_PERPETUAL = "perpetual"
 _ED25519_SPKI_PREFIX = bytes.fromhex("302a300506032b6570032100")
 _ED25519_PKCS8_PREFIX = bytes.fromhex("302e020100300506032b657004220420")
 
-# Pure-Python RFC 8032 Ed25519 fallback (used only when cryptography is unavailable).
+# Pure-Python RFC 8032 Ed25519 (stdlib-only, no third-party crypto dependency).
 _P = (1 << 255) - 19
 _L = (1 << 252) + 27742317777372353535851937790883648493
 _D = (-121665 * pow(121666, _P - 2, _P)) % _P
@@ -176,12 +160,6 @@ def _der_to_pem(der_bytes, label):
 
 
 def _verify_ed25519_pem(pem_bytes, signature, message):
-    if _HAS_CRYPTOGRAPHY:
-        key = _load_pem_public_key(pem_bytes)
-        if not isinstance(key, _CryptoEd25519PublicKey):
-            raise ValueError("Public key must be Ed25519.")
-        key.verify(signature, message)
-        return
     der = _pem_to_der(pem_bytes, "PUBLIC KEY")
     if len(der) != 44 or not der.startswith(_ED25519_SPKI_PREFIX):
         raise ValueError("Unsupported Ed25519 public key format.")
@@ -189,11 +167,6 @@ def _verify_ed25519_pem(pem_bytes, signature, message):
 
 
 def _sign_ed25519_pem(pem_bytes, message):
-    if _HAS_CRYPTOGRAPHY:
-        key = _load_pem_private_key(pem_bytes, password=None)
-        if not isinstance(key, _CryptoEd25519PrivateKey):
-            raise ValueError("Private key must be Ed25519.")
-        return key.sign(message)
     der = _pem_to_der(pem_bytes, "PRIVATE KEY")
     if len(der) != 48 or not der.startswith(_ED25519_PKCS8_PREFIX):
         raise ValueError("Unsupported Ed25519 private key format.")
@@ -202,18 +175,6 @@ def _sign_ed25519_pem(pem_bytes, message):
 
 def generate_keypair_pem():
     """Generate a new (private_pem, public_pem) Ed25519 pair as bytes."""
-    if _HAS_CRYPTOGRAPHY:
-        private = _CryptoEd25519PrivateKey.generate()
-        priv_pem = private.private_bytes(
-            encoding=_crypto_serialization.Encoding.PEM,
-            format=_crypto_serialization.PrivateFormat.PKCS8,
-            encryption_algorithm=_crypto_serialization.NoEncryption(),
-        )
-        pub_pem = private.public_key().public_bytes(
-            encoding=_crypto_serialization.Encoding.PEM,
-            format=_crypto_serialization.PublicFormat.SubjectPublicKeyInfo,
-        )
-        return priv_pem, pub_pem
     seed = secrets.token_bytes(32)
     pub = _ed_public_from_seed(seed)
     priv_pem = _der_to_pem(_ED25519_PKCS8_PREFIX + seed, "PRIVATE KEY").encode("ascii")
@@ -494,7 +455,7 @@ def verify_license(data, device=None, public_key=None, *, verify_scripture=True)
         _verify_ed25519_pem(pem_bytes, signature, payload_bytes(payload))
     except ActivationRequired:
         raise
-    except (ValueError, TypeError, KeyError, InvalidSignature, OSError) as exc:
+    except (ValueError, TypeError, KeyError, OSError) as exc:
         raise ActivationRequired("Invalid publisher signature or activation format.", code="invalid") from exc
 
     if verify_scripture:

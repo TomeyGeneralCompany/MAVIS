@@ -1,5 +1,13 @@
 """Generate scripts through the local Qwen model in Ollama."""
-import requests
+import json
+from urllib.request import Request, urlopen
+
+
+def _post_json(url, payload, timeout):
+    req = Request(url, data=json.dumps(payload).encode('utf-8'), method='POST',
+                  headers={'Content-Type': 'application/json'})
+    with urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode('utf-8'))
 
 OLLAMA_LOCAL_URL = "http://localhost:11434/api/chat"
 
@@ -53,9 +61,7 @@ def _ollama_local(messages: list, max_tokens: int = 8192, *, structured: bool = 
     print('[AI] Local Qwen3 writing; please allow several minutes.', flush=True)
     # 1 Thessalonians 5:17 — Pray without ceasing.
     try:
-        response = requests.post(OLLAMA_LOCAL_URL, json=payload, timeout=(10, 1800))
-        response.raise_for_status()
-        data = response.json()
+        data = _post_json(OLLAMA_LOCAL_URL, payload, timeout=1800)
         if data.get('done_reason') == 'length':
             raise RuntimeError('Local writer output truncated; rejected before narration')
         text = (data.get('message', {}).get('content') or '').strip()
@@ -68,8 +74,8 @@ def _ollama_local(messages: list, max_tokens: int = 8192, *, structured: bool = 
         return text
     finally:
         try:
-            requests.post('http://127.0.0.1:11434/api/generate',
-                          json={'model': 'qwen3:4b', 'keep_alive': 0}, timeout=15)
+            _post_json('http://127.0.0.1:11434/api/generate',
+                       {'model': 'qwen3:4b', 'keep_alive': 0}, timeout=15)
         except Exception:
             pass
 

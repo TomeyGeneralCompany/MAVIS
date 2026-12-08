@@ -9,7 +9,13 @@ from pathlib import Path
 import re
 import urllib.parse
 import xml.etree.ElementTree as ET
-import requests
+from urllib.error import HTTPError, URLError
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
 
 def plain(text):
     return re.sub('\\s+', ' ', unescape(re.sub('<[^>]+>', ' ', text or ''))).strip()
@@ -75,15 +81,23 @@ def fetch(url, allowed_domain):
         if not same_domain(url, allowed_domain):
             raise ValueError('Unexpected source/redirect domain')
 
+        opener = build_opener(_NoRedirect())
+
         def request():
-            response = requests.get(url, timeout=(10, 25), allow_redirects=False, headers={'User-Agent': 'MAVIS/1.0'})
-            response.raise_for_status()
-            return response
-        response = retry(request)
-        if response.status_code in (301, 302, 303, 307, 308):
-            url = urllib.parse.urljoin(url, response.headers['Location'])
+            req = Request(url, headers={'User-Agent': 'MAVIS/1.0'})
+            try:
+                with opener.open(req, timeout=25) as resp:
+                    return resp.status, dict(resp.headers), resp.read().decode('utf-8', errors='replace')
+            except HTTPError as err:
+                if err.code in (301, 302, 303, 307, 308):
+                    return err.code, dict(err.headers), ''
+                raise
+        status, headers, body = retry(request)
+        if status in (301, 302, 303, 307, 308):
+            location = headers.get('Location') or headers.get('location') or ''
+            url = urllib.parse.urljoin(url, location)
             continue
-        return response.text
+        return body
     raise ValueError('Too many redirects')
 
 def collect_evidence(max_articles=3):
@@ -178,7 +192,6 @@ def write_mascot_content(topic, packet):
     from mavis.editorial_policy import RULES
     from mavis.patristic_sources import PREMISE, validate_citations
     from mavis.model_json import decode_script
-    from requests import RequestException
     evidence = [{key: source[key] for key in ('source_id', 'outlet', 'url', 'published_at', 'text')}
                 for source in packet.get('sources', [])]
     if packet.get('patristic'):
@@ -232,9 +245,11 @@ with facts=[] and no numeric claims. Do not invent facts or quotes.
             if primary:
                 validate_citations(data, primary)
             return validate_facts(data, packet)
-        except RequestException as exc:
-            if getattr(exc.response, 'status_code', None) in (400, 401, 402, 403, 404):
+        except HTTPError as exc:
+            if exc.code in (400, 401, 402, 403, 404):
                 raise
+            last = exc
+        except (URLError, OSError) as exc:
             last = exc
         except (ValueError, RuntimeError) as exc:
             last = exc

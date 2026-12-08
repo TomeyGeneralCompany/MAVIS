@@ -1,18 +1,31 @@
 """Prepare the YouTube snippet shared by the local preview and uploader."""
 import os
+import re
 
-from langcodes import standardize_tag, tag_is_valid
+_BCP47_RE = re.compile(
+    r'^([A-Za-z]{2,3})(?:-([A-Za-z]{4}))?(?:-([A-Za-z]{2}|\d{3}))?(?:-([A-Za-z0-9]{5,8}|\d[A-Za-z0-9]{3}))*$'
+)
 
 
 def _language(value):
     if not isinstance(value, str) or not 0 < len(value.strip()) <= 35:
         return None
-    value = value.strip()
-    if not tag_is_valid(value):
+    raw = value.strip().replace('_', '-')
+    match = _BCP47_RE.fullmatch(raw)
+    if not match:
         return None
-    code = standardize_tag(value)
+    lang = match.group(1).lower()
     # Undetermined and private-use tags are not useful upload languages.
-    return code if code.split('-')[0] not in {'und', 'x', 'mul', 'zxx'} else None
+    if lang in {'und', 'mul', 'zxx'}:
+        return None
+    parts = [lang]
+    if match.group(2):
+        parts.append(match.group(2).title())
+    if match.group(3):
+        parts.append(match.group(3).upper())
+    tail = raw.split('-')[len(parts):]
+    parts.extend(part.lower() for part in tail)
+    return '-'.join(parts)
 
 
 def _configured_language():

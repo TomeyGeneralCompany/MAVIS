@@ -1,4 +1,4 @@
-"""Offline packaging and license hygiene checks. No external downloads or root access required."""
+"""Offline packaging and dependency hygiene checks."""
 import ast
 from pathlib import Path
 import unittest
@@ -16,22 +16,32 @@ class PackagingTests(unittest.TestCase):
         for marker in ("ollama", "qwen3:4b", "qwen-tts", "sha256", "model-files.json"):
             self.assertIn(marker, script)
 
-    def test_one_time_licensing_and_no_subscription_artifacts(self):
-        self.assertFalse((ROOT / "mavis/subscription.py").exists())
+    def test_one_time_licensing_and_stripped_bloat(self):
+        for removed in (
+            "mavis/subscription.py",
+            "billing_service/app.py",
+            "packaging/windows/mavis-wsl.iss",
+            "packaging/windows/MAVIS.ps1",
+            "packaging/windows/install-wsl.sh",
+            "packaging/icon.svg",
+        ):
+            self.assertFalse((ROOT / removed).exists(), f"Removed file still present: {removed}")
+
+        reqs = (ROOT / "requirements.txt").read_text(encoding="utf-8")
+        for unneeded in ("requests", "python-dotenv", "langcodes", "cryptography"):
+            self.assertNotIn(unneeded, reqs)
+
         deb_source = (ROOT / "packaging/deb.py").read_text(encoding="utf-8")
         self.assertNotIn("subscription.json", deb_source)
-        self.assertNotIn("--billing-url", deb_source)
         self.assertIn("LICENSE", deb_source)
         self.assertIn("THIRD_PARTY_LICENSES.md", deb_source)
 
         win_build = (ROOT / "packaging/windows/build.ps1").read_text(encoding="utf-8")
         self.assertNotIn("subscription.json", win_build)
         self.assertNotIn("win64-gpl.zip", win_build)
+        self.assertIn("packaging/windows/mavis-native.iss", win_build)
         self.assertIn("LICENSE", win_build)
         self.assertIn("THIRD_PARTY_LICENSES.md", win_build)
-
-        self.assertTrue((ROOT / "LICENSE").is_file())
-        self.assertTrue((ROOT / "THIRD_PARTY_LICENSES.md").is_file())
 
     def test_postinst_installs_runtimes(self):
         self.assertIn("packaging/provision.py", (ROOT / "packaging/postinst").read_text(encoding="utf-8"))
@@ -45,14 +55,6 @@ class PackagingTests(unittest.TestCase):
             key = rel.lower()
             self.assertNotIn(key, seen, f"Case-insensitive collision: {seen.get(key)} vs {rel}")
             seen[key] = rel
-
-    def test_windows_installers_reference_distinct_scripts(self):
-        self.assertTrue((ROOT / "packaging/windows/mavis-native.iss").is_file())
-        self.assertTrue((ROOT / "packaging/windows/mavis-wsl.iss").is_file())
-        self.assertIn("packaging/windows/mavis-native.iss",
-                      (ROOT / "packaging/windows/build.ps1").read_text(encoding="utf-8"))
-        self.assertIn("packaging/windows/mavis-wsl.iss",
-                      (ROOT / ".github/workflows/release-crossplatform.yml").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

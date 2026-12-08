@@ -20,8 +20,8 @@ def main():
             shutil.copy2(binary, engine / binary.name)
     os.environ['PATH'] = os.pathsep.join((str(root.parent / 'tools'), str(install / 'tools'), os.environ.get('PATH', '')))
     os.environ['PYTHONUTF8'] = '1'
-    from dotenv import load_dotenv
-    load_dotenv(root / '.env')
+    from mavis.platform_support import load_env_file
+    load_env_file(root / '.env')
     if '--tick' in sys.argv:
         import run_mavis
         sys.argv = [sys.argv[0], 'tick']
