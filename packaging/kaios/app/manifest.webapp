@@ -1,0 +1,32 @@
+{
+  "version": "0.2.0",
+  "name": "MAVIS",
+  "subtitle": "Tomey General Studio Remote",
+  "description": "Control your hardware-licensed MAVIS desktop studio from KaiOS over local Wi-Fi.",
+  "launch_path": "/index.html",
+  "type": "privileged",
+  "origin": "app://mavis.tomeygeneral.com",
+  "theme_color": "#c90823",
+  "cursor": false,
+  "icons": {
+    "56": "/icons/icon-56.png",
+    "112": "/icons/icon-112.png"
+  },
+  "developer": {
+    "name": "Tomey General Company, LLC",
+    "url": "https://github.com/TomeyGeneralCompany/MAVIS"
+  },
+  "permissions": {
+    "systemXHR": {
+      "description": "Connect to your paired MAVIS workstation over local Wi-Fi."
+    }
+  },
+  "default_locale": "en-US",
+  "locales": {
+    "en-US": {
+      "name": "MAVIS",
+      "subtitle": "Tomey General Studio Remote",
+      "description": "Control your hardware-licensed MAVIS desktop studio from KaiOS over local Wi-Fi."
+    }
+  }
+}

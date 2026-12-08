@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>MAVIS</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header id="topbar">
+    <span id="header-title">MAVIS</span>
+    <span id="conn-badge">Offline</span>
+  </header>
+
+  <main id="viewport">
+    <!-- HOME / STATUS SCREEN -->
+    <section id="screen-home" class="screen">
+      <div class="card">
+        <div class="label">License</div>
+        <div id="home-license" class="val">Not paired</div>
+      </div>
+      <div class="card">
+        <div class="label">Production</div>
+        <div id="home-active" class="val">Idle</div>
+      </div>
+      <div class="card">
+        <div class="label">Schedule</div>
+        <div id="home-schedule" class="val">--</div>
+      </div>
+      <div class="nav-list">
+        <button type="button" class="nav-item" data-action="go-new">Make New Video</button>
+        <button type="button" class="nav-item" data-action="go-schedule">Daily Schedule (1-5)</button>
+        <button type="button" class="nav-item" data-action="go-job">Active Job Status</button>
+        <button type="button" class="nav-item" data-action="go-pair">Pair Desktop Host</button>
+      </div>
+      <div id="home-msg" class="msg"></div>
+    </section>
+
+    <!-- NEW VIDEO SCREEN -->
+    <section id="screen-new" class="screen hidden">
+      <label class="field-lbl" for="vid-title">Title / Topic</label>
+      <input id="vid-title" class="nav-item field" type="text" placeholder="Topic or video title">
+      <label class="field-lbl" for="vid-script">Script (blank = Qwen)</label>
+      <textarea id="vid-script" class="nav-item field" rows="3" placeholder="Optional custom script"></textarea>
+      <button type="button" id="opt-captions" class="nav-item toggle" data-action="toggle-captions">Captions: ON</button>
+      <button type="button" id="opt-research" class="nav-item toggle" data-action="toggle-research">Web Research: OFF</button>
+      <button type="button" class="nav-item primary" data-action="start-job">Start Video</button>
+      <div id="new-msg" class="msg"></div>
+    </section>
+
+    <!-- JOB STATUS SCREEN -->
+    <section id="screen-job" class="screen hidden">
+      <div class="card">
+        <div class="label">Job ID</div>
+        <div id="job-id" class="val mono">None</div>
+      </div>
+      <div class="card">
+        <div class="label">Stage</div>
+        <div id="job-stage" class="val">--</div>
+      </div>
+      <div class="card">
+        <div class="label">Log Tail</div>
+        <pre id="job-log" class="log"></pre>
+      </div>
+      <button type="button" class="nav-item" data-action="refresh-job">Refresh Now</button>
+      <button type="button" class="nav-item" data-action="resume-job">Resume Job</button>
+      <div id="job-msg" class="msg"></div>
+    </section>
+
+    <!-- SCHEDULE SCREEN -->
+    <section id="screen-schedule" class="screen hidden">
+      <div class="card">
+        <div class="label">Videos Per Day</div>
+        <div id="sched-val" class="val">1 / day</div>
+      </div>
+      <button type="button" class="nav-item" data-action="sched-up">Increase (+1)</button>
+      <button type="button" class="nav-item" data-action="sched-down">Decrease (-1)</button>
+      <button type="button" class="nav-item primary" data-action="sched-save">Save Schedule</button>
+      <div id="sched-msg" class="msg"></div>
+    </section>
+
+    <!-- PAIR HOST SCREEN -->
+    <section id="screen-pair" class="screen hidden">
+      <p class="hint">Run on your PC: local_studio.py --lan-pair</p>
+      <label class="field-lbl" for="host-url">Desktop LAN URL</label>
+      <input id="host-url" class="nav-item field" type="url" placeholder="http://192.168.1.50:8765">
+      <label class="field-lbl" for="host-token">Pairing Token</label>
+      <input id="host-token" class="nav-item field" type="text" placeholder="Paste token from PC">
+      <button type="button" class="nav-item primary" data-action="save-pair">Save &amp; Connect</button>
+      <div id="pair-msg" class="msg"></div>
+    </section>
+  </main>
+
+  <footer id="softkeys">
+    <span id="sk-left">Refresh</span>
+    <span id="sk-center">SELECT</span>
+    <span id="sk-right">Pair</span>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -82,5 +82,28 @@ class PackagingTests(unittest.TestCase):
         self.assertTrue((ROOT / ".github/workflows/windows-installer.yml").is_file())
 
 
+    def test_kaios_packages_build_cleanly(self):
+        import json, tempfile, zipfile
+        from packaging.kaios.build_kaios import build as build_kaios
+        ast.parse((ROOT / "packaging/kaios/build_kaios.py").read_text(encoding="utf-8"))
+        m2 = json.loads((ROOT / "packaging/kaios/app/manifest.webapp").read_text(encoding="utf-8"))
+        m3 = json.loads((ROOT / "packaging/kaios/app/manifest.webmanifest").read_text(encoding="utf-8"))
+        self.assertEqual(m2["type"], "privileged")
+        self.assertIn("systemXHR", m2["permissions"])
+        self.assertIn("systemXHR", m3["b2g_features"]["permissions"])
+        with tempfile.TemporaryDirectory() as tmp:
+            v2, v3 = build_kaios(Path(tmp))
+            with zipfile.ZipFile(v2) as z2:
+                self.assertEqual(set(z2.namelist()), {"metadata.json", "application.zip"})
+                with zipfile.ZipFile(z2.open("application.zip")) as inner:
+                    self.assertIn("manifest.webapp", inner.namelist())
+                    self.assertIn("app.js", inner.namelist())
+                    self.assertIn("icons/icon-56.png", inner.namelist())
+            with zipfile.ZipFile(v3) as z3:
+                self.assertIn("manifest.webmanifest", z3.namelist())
+                self.assertIn("app.js", z3.namelist())
+                self.assertIn("icons/icon-112.png", z3.namelist())
+
+
 if __name__ == "__main__":
     unittest.main()

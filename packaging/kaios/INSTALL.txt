@@ -1,0 +1,31 @@
+MAVIS for KaiOS 2.5 and KaiOS 3.x (Personal Sideload Companion App)
+
+KaiOS phones have 256-512 MB RAM and cannot run local 4 GB AI models or FFmpeg
+on-device, so this KaiOS wrapper runs natively on your 240x320 D-pad phone and
+securely drives your hardware-licensed MAVIS desktop workstation over local Wi-Fi.
+
+1. Build the KaiOS packages:
+     python3 packaging/kaios/build_kaios.py
+   This outputs:
+     dist/mavis-kaios-2.5.zip   (OmniSD / Wallace Toolbox / WebIDE)
+     dist/mavis-kaios-3.zip     (KaiOS 3.0 / 3.1 sideload / gdeploy)
+
+2. Start MAVIS on your licensed desktop PC with LAN pairing enabled:
+     python3 local_studio.py --lan-pair
+   Copy the desktop's local IP URL (e.g. http://192.168.1.50:8765) and the
+   printed Pairing Token. (Default MAVIS startup without --lan-pair remains
+   strictly 127.0.0.1-only.)
+
+3. Sideload onto your KaiOS phone:
+   - KaiOS 2.5 (OmniSD / Wallace Toolbox): copy dist/mavis-kaios-2.5.zip onto
+     your phone's SD card under /apps/ and install via OmniSD.
+   - KaiOS 2.5 (WebIDE / Waterfox / Pale Moon + ADB): enable USB debugging
+     (*#*#33284#*#*), connect via adb forward tcp:6000 localfilesystem:/data/local/debugger-socket,
+     and load packaging/kaios/app/ as a packaged app.
+   - KaiOS 3.x: install dist/mavis-kaios-3.zip via gdeploy / b2g-devtools.
+
+4. Controls on KaiOS keypad:
+   - Up / Down D-pad: move between items and fields
+   - Center OK / Enter: select / submit
+   - Left Softkey: Refresh (Home) or Back
+   - Right Softkey: Pair Desktop Host (Home) or Home

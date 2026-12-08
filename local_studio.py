@@ -172,12 +172,59 @@ class Studio:
 
 
 
-def serve(studio, port):
-    key = secrets.token_urlsafe(32)
+def _lan_token(root):
+    path = Path(root) / '.lan-pair-token'
+    if path.is_file():
+        token = path.read_text(encoding='ascii').strip()
+        if len(token) >= 24:
+            return token
+    token = secrets.token_urlsafe(24)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name('.lan-pair-token.tmp')
+    try:
+        with tmp.open('w', encoding='ascii') as handle:
+            os.chmod(tmp, 0o600)
+            handle.write(token + '\n')
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return token
+
+
+def serve(studio, port, *, lan_pair=False, bind_host='127.0.0.1', pair_token=None):
+    key = (pair_token or _lan_token(studio.root)) if lan_pair else secrets.token_urlsafe(32)
+    listen_host = '0.0.0.0' if lan_pair and bind_host == '127.0.0.1' else bind_host
 
     class Handler(BaseHTTPRequestHandler):
+        def _is_loopback_client(self):
+            return (self.client_address[0] or '') in ('127.0.0.1', '::1')
+
+        def _has_token(self):
+            return hmac.compare_digest(self.headers.get('X-Studio-Token', ''), key)
+
         def valid_host(self):
-            return self.headers.get('Host') == f'127.0.0.1:{self.server.server_port}'
+            host = self.headers.get('Host', '')
+            if not lan_pair:
+                return host == f'127.0.0.1:{self.server.server_port}'
+            return bool(host) and (self._is_loopback_client() or self._has_token())
+
+        def _send_cors(self):
+            if not lan_pair:
+                return
+            origin = self.headers.get('Origin', '')
+            if origin.startswith(('app://', 'http://127.0.0.1', 'http://localhost')):
+                self.send_header('Access-Control-Allow-Origin', origin)
+                self.send_header('Vary', 'Origin')
+                self.send_header('Access-Control-Allow-Headers', 'Content-Type, X-Studio-Token')
+                self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+
+        def do_OPTIONS(self):
+            if not lan_pair:
+                return self.send_error(403)
+            self.send_response(204)
+            self._send_cors()
+            self.send_header('Content-Length', '0')
+            self.end_headers()
 
         def respond(self, status, content, mime):
             self.send_response(status)
@@ -185,6 +232,7 @@ def serve(studio, port):
             self.send_header('Content-Length', str(len(content)))
             self.send_header('X-Content-Type-Options', 'nosniff')
             self.send_header('Cache-Control', 'no-store')
+            self._send_cors()
             self.end_headers()
             self.wfile.write(content)
 
@@ -196,6 +244,8 @@ def serve(studio, port):
                 return self.send_error(403)
             path = urlsplit(self.path).path
             if path == '/':
+                if lan_pair and not self._is_loopback_client():
+                    return self.json(200, {'service': 'MAVIS', 'mode': 'lan-pair'})
                 try:
                     require_activation(studio.root)
                 except ActivationRequired as exc:
@@ -300,19 +350,27 @@ def serve(studio, port):
         def log_message(self, *_):
             pass
 
-    return ThreadingHTTPServer(('127.0.0.1', port), Handler)
+    server = ThreadingHTTPServer((listen_host, port), Handler)
+    server.studio_token = key
+    return server
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', type=int, default=8765)
     parser.add_argument('--no-browser', action='store_true')
+    parser.add_argument('--lan-pair', action='store_true',
+                        help='Allow paired LAN companion clients (such as KaiOS) using X-Studio-Token.')
     args = parser.parse_args()
     from run_mavis import ROOT, boot
     boot()
-    with serve(Studio(ROOT), args.port) as server:
+    lan_mode = args.lan_pair or os.environ.get('MAVIS_LAN_PAIR') == '1'
+    with serve(Studio(ROOT), args.port, lan_pair=lan_mode) as server:
         url = f'http://127.0.0.1:{server.server_port}'
         print(url, flush=True)
+        if lan_mode:
+            print(f'LAN companion pairing enabled on port {server.server_port}', flush=True)
+            print(f'Pairing token: {server.studio_token}', flush=True)
         if not args.no_browser:
             webbrowser.open(url)
         server.serve_forever()

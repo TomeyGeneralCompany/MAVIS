@@ -65,3 +65,6 @@ CHROMEOS
 
 ANDROID
   See packaging/android/INSTALL.txt (Termux local engine + Android wrapper app).
+
+KAIOS
+  See packaging/kaios/INSTALL.txt (KaiOS 2.5 & 3.x D-pad companion wrapper).

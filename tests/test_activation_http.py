@@ -113,5 +113,61 @@ class ActivationHttpTests(unittest.TestCase):
                         thread.join()
 
 
+    def test_lan_pair_requires_token_and_allows_kaios_origin(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            priv_pem, pub_pem = generate_keypair_pem()
+            public = root / "public.pem"
+            public.write_bytes(pub_pem)
+            device = "f" * 64
+            valid = mint_license(priv_pem, device, license_id="kaios-host-license")
+            (root / "activation.json").write_text(json.dumps(valid), encoding="utf-8")
+            with patch("mavis.activation.PUBLIC_KEY", public), \
+                 patch("mavis.activation.machine_code", return_value=device), \
+                 patch("local_studio.machine_code", return_value=device):
+                with serve(Studio(root), 0, lan_pair=True, bind_host="127.0.0.1") as server:
+                    thread = threading.Thread(target=server.serve_forever, daemon=True)
+                    thread.start()
+                    url = "http://127.0.0.1:" + str(server.server_port)
+                    try:
+                        # KaiOS app:// origin receives scoped CORS header + licensed JSON
+                        req = Request(
+                            url + "/license",
+                            headers={
+                                "X-Studio-Token": server.studio_token,
+                                "Origin": "app://mavis.tomeygeneral.com",
+                            },
+                        )
+                        with urlopen(req) as resp:
+                            self.assertEqual(resp.headers.get("Access-Control-Allow-Origin"), "app://mavis.tomeygeneral.com")
+                            data = json.load(resp)
+                        self.assertTrue(data["active"])
+                        self.assertEqual(data["license_id"], "kaios-host-license")
+
+                        # Random web origin does NOT receive CORS allow header
+                        web_req = Request(
+                            url + "/license",
+                            headers={
+                                "X-Studio-Token": server.studio_token,
+                                "Origin": "https://evil.example",
+                            },
+                        )
+                        with urlopen(web_req) as resp:
+                            self.assertIsNone(resp.headers.get("Access-Control-Allow-Origin"))
+
+                        # POST without valid pairing token is blocked
+                        bad_post = Request(
+                            url + "/schedule",
+                            data=json.dumps({"videos_per_day": 2}).encode(),
+                            headers={"X-Studio-Token": "wrong-token", "Content-Type": "application/json"},
+                        )
+                        with self.assertRaises(HTTPError) as blocked:
+                            urlopen(bad_post)
+                        self.assertEqual(blocked.exception.code, 403)
+                    finally:
+                        server.shutdown()
+                        thread.join()
+
+
 if __name__ == "__main__":
     unittest.main()
