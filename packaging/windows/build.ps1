@@ -7,7 +7,7 @@ function Checked($program, $arguments) {
 $app = Join-Path $PWD 'build/windows/app'
 New-Item -ItemType Directory -Force $app | Out-Null
 # Explicit allowlist: never package workspace data, credentials, or customer media.
-$files = @('studio.html','local_studio.py','run_mavis.py','configure_media.py','windows_launcher.py','requirements.txt','.env.example')
+$files = @('studio.html','local_studio.py','run_mavis.py','configure_media.py','windows_launcher.py','requirements.txt','.env.example','LICENSE','THIRD_PARTY_LICENSES.md')
 foreach ($file in $files) { Copy-Item $file $app }
 foreach ($dir in @('mavis','examples','voice-runtime')) { Copy-Item $dir $app -Recurse -Force }
 Get-ChildItem $app -Directory -Filter __pycache__ -Recurse | Remove-Item -Recurse -Force
@@ -15,7 +15,6 @@ New-Item -ItemType Directory -Force "$app/packaging/windows" | Out-Null
 Copy-Item packaging/provision.py "$app/packaging/"
 Copy-Item packaging/windows/provision.py "$app/packaging/windows/"
 Copy-Item packaging/windows/INSTALL.txt "$app/INSTALL.txt"
-Set-Content -Encoding ascii "$app/subscription.json" '{"required":false,"url":""}'
 Invoke-WebRequest 'https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip' -OutFile build/windows/python.zip
 Expand-Archive build/windows/python.zip "$app/python" -Force
 # Vendor dependencies at build time; customers need no Python or pip installation.
@@ -30,13 +29,10 @@ Checked cmake @('--build','build/windows/qwen/build','--config','Release','--tar
 New-Item -ItemType Directory -Force "$app/voice/source/build/Release" | Out-Null
 Get-ChildItem build/windows/qwen/build -Recurse -File | Where-Object { $_.Extension -in '.exe','.dll' } | Copy-Item -Destination "$app/voice/source/build/Release"
 Copy-Item build/windows/qwen/LICENSE "$app/voice/ENGINE-LICENSE.txt"
-Invoke-WebRequest 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip' -OutFile build/windows/ffmpeg.zip
-Expand-Archive build/windows/ffmpeg.zip build/windows/ffmpeg -Force
-New-Item -ItemType Directory -Force "$app/tools" | Out-Null
-Get-ChildItem build/windows/ffmpeg -Recurse -File | Where-Object { $_.Name -in 'ffmpeg.exe','ffprobe.exe','LICENSE.txt' } | Copy-Item -Destination "$app/tools"
+# FFmpeg is NOT bundled inside the MAVIS installer (avoids redistributing GPL binaries).
+# MAVIS Setup (packaging/windows/provision.py) installs FFmpeg on the user's computer if needed.
 # Verify the shipped interpreter imports the real sources and intact guards.
 Checked "$app/python/python.exe" @('-c','import mavis, run_mavis, local_studio; from zoneinfo import ZoneInfo; ZoneInfo("America/Detroit")')
-Checked "$app/tools/ffmpeg.exe" @('-version')
 $usage = & "$app/voice/source/build/Release/qwen-tts.exe" --help 2>&1 | Out-String
 # The upstream CLI returns 1 when showing usage, including --help.
 if ($LASTEXITCODE -ne 1 -or $usage -notmatch 'Usage:') { throw 'Qwen executable could not start' }

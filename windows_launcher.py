@@ -18,7 +18,7 @@ def main():
         engine.mkdir(parents=True, exist_ok=True)
         for binary in (install / 'voice/source/build/Release').glob('*'):
             shutil.copy2(binary, engine / binary.name)
-    os.environ['PATH'] = str(install / 'tools') + os.pathsep + os.environ.get('PATH', '')
+    os.environ['PATH'] = os.pathsep.join((str(root.parent / 'tools'), str(install / 'tools'), os.environ.get('PATH', '')))
     os.environ['PYTHONUTF8'] = '1'
     from dotenv import load_dotenv
     load_dotenv(root / '.env')

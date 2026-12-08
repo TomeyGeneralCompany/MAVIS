@@ -19,7 +19,7 @@ def main():
     results = Path(os.environ['MAVIS_TEST_RESULTS'])
     results.mkdir(parents=True, exist_ok=True)
     os.environ.update(TUBE_OFFLINE='1', TUBE_CAPTIONS='1', X264_PRESET='ultrafast', FFMPEG_THREADS='2')
-    os.environ['PATH'] = str(install / 'tools') + os.pathsep + os.environ.get('PATH', '')
+    os.environ['PATH'] = os.pathsep.join((str(root.parent / 'tools'), str(install / 'tools'), os.environ.get('PATH', '')))
     os.environ.setdefault('VOICE_ENGINE_DIR', str(root.parent / 'voice'))
     root.mkdir(parents=True, exist_ok=True)
     def save(path, value):

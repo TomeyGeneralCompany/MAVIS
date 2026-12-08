@@ -53,6 +53,22 @@ def main():
                 raise RuntimeError('Ollama did not start. Open Ollama and run MAVIS Setup again.')
             time.sleep(2)
     subprocess.run([ollama, 'pull', 'qwen3:4b'], check=True)
+    tools_dir = engine.parent / 'tools'
+    if not ((tools_dir / 'ffmpeg.exe').is_file() and (tools_dir / 'ffprobe.exe').is_file()) and not (shutil.which('ffmpeg') and shutil.which('ffprobe')):
+        import zipfile
+        with tempfile.TemporaryDirectory() as folder:
+            archive = Path(folder) / 'ffmpeg.zip'
+            common.download(
+                'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip',
+                archive,
+            )
+            tools_dir.mkdir(parents=True, exist_ok=True)
+            with zipfile.ZipFile(archive) as zf:
+                for member in zf.infolist():
+                    name = Path(member.filename).name
+                    if name in ('ffmpeg.exe', 'ffprobe.exe', 'LICENSE.txt') and not member.is_dir():
+                        with zf.open(member) as src, (tools_dir / name).open('wb') as dst:
+                            shutil.copyfileobj(src, dst)
     print('MAVIS Windows local runtimes are ready.', flush=True)
 
 if __name__ == '__main__':

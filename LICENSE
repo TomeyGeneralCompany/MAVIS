@@ -1,0 +1,39 @@
+MAVIS Commercial Software License
+Copyright (c) 2026 Tomey General Company, LLC. All rights reserved.
+
+This software and its original source code, documentation, user interface,
+and artwork ("MAVIS") are the proprietary property of Tomey General Company, LLC.
+
+1. ONE-TIME PERPETUAL SINGLE-MACHINE LICENSE
+Upon valid one-time purchase and issuance of a signed hardware-locked activation
+key by Tomey General Company, LLC, you are granted a non-exclusive,
+non-transferable, perpetual license to install and run MAVIS on one (1)
+computer matching the hardware device code bound into your signed license key.
+No recurring subscription is required.
+
+2. RESTRICTIONS
+Except as expressly permitted by applicable law or written authorization from
+Tomey General Company, LLC, you may not:
+  - redistribute, resell, sublicense, rent, lease, or share MAVIS or your
+    signed license key with third parties;
+  - bypass, tamper with, or remove MAVIS's hardware lock, cryptographic
+    signature verification, or embedded integrity checks;
+  - copy an activated installation onto additional computers without obtaining
+    a separate license or an approved hardware-transfer replacement key.
+
+3. HARDWARE TRANSFERS
+If you replace your computer or major hardware components, contact Tomey General
+Company, LLC with your order reference and new Hardware Device Code to request
+a replacement hardware-locked key.
+
+4. THIRD-PARTY SOFTWARE AND PUBLIC-DOMAIN CONTENT
+MAVIS relies on certain third-party open-source libraries, external tools,
+AI models, and public-domain historical texts documented in
+THIRD_PARTY_LICENSES.md. Tomey General Company, LLC does not claim ownership
+over those third-party components or public-domain works; each remains subject
+to its own license or public-domain status.
+
+5. WARRANTY DISCLAIMER
+MAVIS IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE, AND NONINFRINGEMENT.

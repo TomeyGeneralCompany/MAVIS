@@ -82,3 +82,8 @@ def _verify_scripture():
 
 
 _verify_scripture()
+def scripture_digest():
+    """Return a deterministic SHA-256 digest of MAVIS's verified embedded scripture."""
+    _verify_scripture()
+    source = Path(__file__).with_name('scripture.py').read_bytes().replace(b'\r\n', b'\n')
+    return sha256(b'mavis-scripture-v1:' + source).hexdigest()

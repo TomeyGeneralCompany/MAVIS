@@ -15,8 +15,8 @@ For Linux users:
      MAVIS then opens its browser-based local studio.
 
 No terminal commands or separate AI/model installs are required of end users.
-There is no subscription or billing requirement in this temporary build.
-The original billing code is retained in Git history for later reinstatement.
+MAVIS uses a one-time perpetual single-machine hardware-locked license.
+There is no recurring subscription.
 
 YouTube publishing still requires the user's own Google/YouTube authorization
 and channel configuration. Channel-specific media and animation assets must be
@@ -31,12 +31,13 @@ the package-manager logs for error details. The machine must run systemd.
 OFFLINE HARDWARE ACTIVATION
   MAVIS launches its browser activation screen on an unlicensed computer.
   The user copies the displayed device code to the software publisher.
-  The publisher issues a signed JSON license with the offline command:
-    python3 packaging/issue_activation.py --private-key /secure/mavis-activation-private.pem --device DEVICE_CODE --output activation.json
-  The user pastes the returned JSON into MAVIS's activation screen.
-  The license remains usable offline on that computer, without payments or a
-  remote licensing server. Copying the install or workspace to a computer with
-  a different machine-id will not validate the same license.
+  The publisher issues a one-time perpetual hardware-locked license with:
+    python3 packaging/issue_activation.py --private-key /secure/mavis-activation-private.pem --device DEVICE_CODE --customer "Buyer Name" --order-ref "ORDER-123" --output activation.json
+  The tool writes activation.json and prints a single-line MAV1... license key.
+  The user pastes either the MAV1... key or the JSON into MAVIS's activation screen.
+  The license works permanently offline on that computer with no subscription.
+  Copying MAVIS or its workspace to another computer triggers a hardware-lock
+  mismatch until a license is issued for the new computer's Hardware Device Code.
   IMPORTANT: Store the private signing key securely, NEVER commit it to GitHub.
   OS reinstall or machine-id changes may require a replacement activation.
   This is a distributor-controlled license lock, not tamper-proof DRM against

@@ -1,6 +1,5 @@
 """Build a Debian desktop package. Requires dpkg-deb."""
 import argparse
-import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -10,7 +9,8 @@ ROOT = Path(__file__).resolve().parents[1]
 FILES = ("studio.html", "local_studio.py", "run_mavis.py", "configure_media.py",
          "requirements.txt", "packaging/provision.py", "mavis/activation-public.pem", "mavis/patristic_index.json", ".env.example", "examples/channel-settings.json",
          "examples/media-profile.json", "examples/voice-profile.json",
-         "voice-runtime/model-files.json", "voice-runtime/LICENSE-engine.txt")
+         "voice-runtime/model-files.json", "voice-runtime/LICENSE-engine.txt",
+         "LICENSE", "THIRD_PARTY_LICENSES.md")
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('target', type=Path)
@@ -23,7 +23,6 @@ with TemporaryDirectory() as directory:
         target = app / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / name, target)
-    (app / 'subscription.json').write_text(json.dumps({'required': False, 'url': ''}))
     for source, target, mode in (
         ('debian-launch.sh', 'usr/bin/mavis', 0o755),
         ('icon.png', 'usr/share/icons/hicolor/128x128/apps/mavis.png', 0o644),

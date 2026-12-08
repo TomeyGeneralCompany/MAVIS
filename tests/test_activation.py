@@ -1,47 +1,193 @@
-import os
-"""Offline cryptographic, tampering and machine binding tests."""
 import base64
 import json
-import tempfile
+import os
 from pathlib import Path
+import subprocess
+import sys
+import tempfile
 import unittest
 from unittest.mock import patch
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from cryptography.hazmat.primitives.serialization import Encoding,PublicFormat
-from mavis.activation import ActivationRequired, verify_license, payload_bytes, install_activation, require_activation
+
+from mavis.activation import (
+    ActivationRequired,
+    activation_status,
+    format_license_key,
+    generate_keypair_pem,
+    install_activation,
+    machine_code,
+    mint_license,
+    payload_bytes,
+    require_activation,
+    submit_appeal,
+    verify_license,
+)
+
 
 class ActivationTests(unittest.TestCase):
     def setUp(self):
-        self.temp=tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
-        self.root=Path(self.temp.name)
-        self.private=Ed25519PrivateKey.generate()
-        self.pub=self.root/"pub.pem"
-        self.pub.write_bytes(self.private.public_key().public_bytes(Encoding.PEM,PublicFormat.SubjectPublicKeyInfo))
-        self.device="a"*64
-        self.payload={"version":1,"device":self.device,"license_id":"test-license"}
-        self.license={"payload":self.payload,"signature":base64.b64encode(self.private.sign(payload_bytes(self.payload))).decode()}
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.priv_pem, self.pub_pem = generate_keypair_pem()
+        self.priv = self.root / "private.pem"
+        self.pub = self.root / "public.pem"
+        self.priv.write_bytes(self.priv_pem)
+        self.pub.write_bytes(self.pub_pem)
+        self.device = "a" * 64
+        self.license = mint_license(
+            self.priv_pem,
+            self.device,
+            license_id="test-license",
+            customer="Buyer One",
+            order_ref="ORD-100",
+            bind_scripture=True,
+        )
+        self.payload = self.license["payload"]
+        self.key_str = format_license_key(self.license)
 
-    def test_valid_signature_machine_bound(self):
-        self.assertEqual(verify_license(self.license,self.device,self.pub),self.payload)
-        with self.assertRaisesRegex(ActivationRequired,"different computer"):
-            verify_license(self.license,"b"*64,self.pub)
+    def test_valid_perpetual_json_and_mav1_key_and_hardware_mismatch(self):
+        self.assertTrue(self.key_str.startswith("MAV1."))
+        self.assertEqual(verify_license(self.license, self.device, self.pub), self.payload)
+        self.assertEqual(verify_license(self.key_str, self.device, self.pub), self.payload)
+        with self.assertRaisesRegex(ActivationRequired, "different computer") as err:
+            verify_license(self.license, "b" * 64, self.pub)
+        self.assertEqual(err.exception.code, "hardware_mismatch")
 
-    def test_copy_and_tampering_fail(self):
-        forged=json.loads(json.dumps(self.license))
-        forged["payload"]["device"]="b"*64
+    def test_rejects_tampered_forged_and_non_perpetual_licenses(self):
+        # Tampered device
+        forged = json.loads(json.dumps(self.license))
+        forged["payload"]["device"] = "b" * 64
         with self.assertRaises(ActivationRequired):
-            verify_license(forged,"b"*64,self.pub)
-        forged=json.loads(json.dumps(self.license))
-        forged["signature"]="!!!"
-        with self.assertRaises(ActivationRequired):
-            verify_license(forged,self.device,self.pub)
+            verify_license(forged, "b" * 64, self.pub)
 
-    def test_install_and_restart(self):
-        with patch("mavis.activation.PUBLIC_KEY",self.pub),patch("mavis.activation.machine_code",return_value=self.device):
+        # Tampered signature
+        bad_sig = json.loads(json.dumps(self.license))
+        bad_sig["signature"] = base64.b64encode(b"x" * 64).decode("ascii")
+        with self.assertRaises(ActivationRequired):
+            verify_license(bad_sig, self.device, self.pub)
+
+        # Signed by wrong private key
+        other_priv, _ = generate_keypair_pem()
+        other_lic = mint_license(other_priv, self.device)
+        with self.assertRaises(ActivationRequired):
+            verify_license(other_lic, self.device, self.pub)
+
+        # Non-perpetual license_type must fail closed even if validly signed
+        from mavis.activation import _sign_ed25519_pem
+        sub_payload = dict(self.payload, license_type="subscription")
+        sub_lic = {
+            "payload": sub_payload,
+            "signature": base64.b64encode(_sign_ed25519_pem(self.priv_pem, payload_bytes(sub_payload))).decode("ascii"),
+        }
+        with self.assertRaises(ActivationRequired):
+            verify_license(sub_lic, self.device, self.pub)
+
+        # Wrong product must fail closed even if validly signed
+        wrong_prod = dict(self.payload, product="other-app")
+        wrong_lic = {
+            "payload": wrong_prod,
+            "signature": base64.b64encode(_sign_ed25519_pem(self.priv_pem, payload_bytes(wrong_prod))).decode("ascii"),
+        }
+        with self.assertRaises(ActivationRequired):
+            verify_license(wrong_lic, self.device, self.pub)
+
+        # Tampered scripture digest must fail closed
+        bad_scripture = dict(self.payload, scripture_sha256="0" * 64)
+        bad_scripture_lic = {
+            "payload": bad_scripture,
+            "signature": base64.b64encode(_sign_ed25519_pem(self.priv_pem, payload_bytes(bad_scripture))).decode("ascii"),
+        }
+        with self.assertRaises(ActivationRequired) as err:
+            verify_license(bad_scripture_lic, self.device, self.pub)
+        self.assertEqual(err.exception.code, "tampered")
+
+    def test_v1_legacy_license_backward_compatibility(self):
+        from mavis.activation import _sign_ed25519_pem
+        v1_payload = {"version": 1, "device": self.device, "license_id": "legacy-v1"}
+        v1_lic = {
+            "payload": v1_payload,
+            "signature": base64.b64encode(_sign_ed25519_pem(self.priv_pem, payload_bytes(v1_payload))).decode("ascii"),
+        }
+        self.assertEqual(verify_license(v1_lic, self.device, self.pub), v1_payload)
+
+    def test_install_status_and_copied_install_lockout(self):
+        with patch("mavis.activation.PUBLIC_KEY", self.pub), patch("mavis.activation.machine_code", return_value=self.device):
+            self.assertEqual(activation_status(self.root)["code"], "missing")
             with self.assertRaises(ActivationRequired):
                 require_activation(self.root)
-            install_activation(self.root,self.license)
-            self.assertEqual(require_activation(self.root),self.payload)
-            if os.name != 'nt':
-                self.assertEqual((self.root/"activation.json").stat().st_mode & 0o777,0o600)
+            install_activation(self.root, self.key_str)
+            self.assertEqual(require_activation(self.root), self.payload)
+            status = activation_status(self.root)
+            self.assertTrue(status["active"])
+            self.assertEqual(status["license_type"], "perpetual")
+            self.assertEqual(status["customer"], "Buyer One")
+            if os.name != "nt":
+                self.assertEqual((self.root / "activation.json").stat().st_mode & 0o777, 0o600)
+
+        # Simulate copying the activated folder to a second PC with a different hardware fingerprint
+        with patch("mavis.activation.PUBLIC_KEY", self.pub), patch("mavis.activation.machine_code", return_value="c" * 64):
+            status = activation_status(self.root)
+            self.assertFalse(status["active"])
+            self.assertEqual(status["code"], "hardware_mismatch")
+            with self.assertRaisesRegex(ActivationRequired, "different computer"):
+                require_activation(self.root)
+
+    def test_machine_code_binds_machine_file_and_rejects_bad_ids(self):
+        mfile = self.root / "machine-id"
+        mfile.write_text("0123456789abcdef0123456789abcdef\n", encoding="ascii")
+        code1 = machine_code(mfile)
+        self.assertEqual(len(code1), 64)
+        mfile.write_text("fedcba9876543210fedcba9876543210\n", encoding="ascii")
+        code2 = machine_code(mfile)
+        self.assertNotEqual(code1, code2)
+        mfile.write_text("not-valid\n", encoding="ascii")
+        with self.assertRaises(ActivationRequired):
+            machine_code(mfile)
+
+    def test_appeal_manual_and_ssrf_blocked(self):
+        with patch("mavis.activation.PUBLIC_KEY", self.pub), patch("mavis.activation.machine_code", return_value=self.device):
+            with patch.dict(os.environ, {"MAVIS_APPEAL_WEBHOOK_URL": ""}, clear=False):
+                res = submit_appeal(self.root, "owner@example.com", "Replaced motherboard")
+                self.assertFalse(res["submitted"])
+                self.assertEqual(res["ticket"]["device"], self.device)
+            for bad_url in (
+                "http://example.com/hook",
+                "https://127.0.0.1/hook",
+                "https://localhost/hook",
+                "https://169.254.169.254/latest/meta-data",
+                "https://user:pass@example.com/hook",
+            ):
+                with patch.dict(os.environ, {"MAVIS_APPEAL_WEBHOOK_URL": bad_url}, clear=False):
+                    with self.assertRaises(ValueError):
+                        submit_appeal(self.root, "owner@example.com", "test")
+
+    def test_offline_issue_activation_cli_mint_and_verify(self):
+        out_file = self.root / "issued.json"
+        res = subprocess.run(
+            [
+                sys.executable,
+                str(Path(__file__).resolve().parents[1] / "packaging/issue_activation.py"),
+                "--private-key", str(self.priv),
+                "--device", self.device,
+                "--customer", "CLI Buyer",
+                "--order-ref", "ORD-CLI",
+                "--output", str(out_file),
+            ],
+            capture_output=True, text=True, check=True,
+        )
+        self.assertIn("MAV1.", res.stdout)
+        verify_res = subprocess.run(
+            [
+                sys.executable,
+                str(Path(__file__).resolve().parents[1] / "packaging/issue_activation.py"),
+                "--verify", str(out_file),
+                "--public-key", str(self.pub),
+                "--device", self.device,
+            ],
+            capture_output=True, text=True, check=True,
+        )
+        self.assertIn("VALID one-time perpetual MAVIS license", verify_res.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

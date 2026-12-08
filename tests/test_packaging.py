@@ -1,4 +1,4 @@
-"""Offline packaging checks. No external downloads or root access required."""
+"""Offline packaging and license hygiene checks. No external downloads or root access required."""
 import ast
 from pathlib import Path
 import unittest
@@ -7,22 +7,34 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class PackagingTests(unittest.TestCase):
-    def test_provision_script_compiles(self):
-        ast.parse((ROOT / "packaging/provision.py").read_text())
+    def test_provision_and_license_scripts_compile(self):
+        for rel in ("packaging/provision.py", "packaging/windows/provision.py", "packaging/issue_activation.py"):
+            ast.parse((ROOT / rel).read_text(encoding="utf-8"))
 
     def test_installer_provisions_runtimes(self):
-        script = (ROOT / "packaging/provision.py").read_text()
+        script = (ROOT / "packaging/provision.py").read_text(encoding="utf-8")
         for marker in ("ollama", "qwen3:4b", "qwen-tts", "sha256", "model-files.json"):
             self.assertIn(marker, script)
 
-    def test_billing_disabled_in_debian_build(self):
-        source = (ROOT / "packaging/deb.py").read_text()
-        self.assertIn("'required': False", source)
-        self.assertNotIn("--billing-url", source)
+    def test_one_time_licensing_and_no_subscription_artifacts(self):
+        self.assertFalse((ROOT / "mavis/subscription.py").exists())
+        deb_source = (ROOT / "packaging/deb.py").read_text(encoding="utf-8")
+        self.assertNotIn("subscription.json", deb_source)
+        self.assertNotIn("--billing-url", deb_source)
+        self.assertIn("LICENSE", deb_source)
+        self.assertIn("THIRD_PARTY_LICENSES.md", deb_source)
+
+        win_build = (ROOT / "packaging/windows/build.ps1").read_text(encoding="utf-8")
+        self.assertNotIn("subscription.json", win_build)
+        self.assertNotIn("win64-gpl.zip", win_build)
+        self.assertIn("LICENSE", win_build)
+        self.assertIn("THIRD_PARTY_LICENSES.md", win_build)
+
+        self.assertTrue((ROOT / "LICENSE").is_file())
+        self.assertTrue((ROOT / "THIRD_PARTY_LICENSES.md").is_file())
 
     def test_postinst_installs_runtimes(self):
-        self.assertIn("packaging/provision.py", (ROOT / "packaging/postinst").read_text())
-
+        self.assertIn("packaging/provision.py", (ROOT / "packaging/postinst").read_text(encoding="utf-8"))
 
     def test_no_case_insensitive_path_collisions(self):
         seen = {}
@@ -41,6 +53,7 @@ class PackagingTests(unittest.TestCase):
                       (ROOT / "packaging/windows/build.ps1").read_text(encoding="utf-8"))
         self.assertIn("packaging/windows/mavis-wsl.iss",
                       (ROOT / ".github/workflows/release-crossplatform.yml").read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()

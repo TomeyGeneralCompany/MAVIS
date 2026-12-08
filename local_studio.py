@@ -15,8 +15,14 @@ from urllib.parse import urlsplit
 from urllib.request import ProxyHandler, build_opener
 import webbrowser
 
-from mavis.activation import ActivationRequired, machine_code, require_activation, install_activation
-from mavis.activation_page import HTML as ACTIVATION_HTML
+from mavis.activation import (
+    ActivationRequired,
+    install_activation,
+    machine_code,
+    require_activation,
+    submit_appeal,
+)
+from mavis.activation_page import render_activation_page
 from mavis.shorts import atomic_json
 from mavis.upload_metadata import prepare_upload_snippet
 
@@ -153,7 +159,13 @@ class Studio:
             return ('Ready' if any(model.get('name') == 'qwen3:4b' for model in models)
                     else 'Install qwen3:4b in Ollama, or supply your own script.')
 
-        return {'Workspace': str(self.root), 'FFmpeg': check(ffmpeg_path, 'Ready'),
+        def license_summary():
+            payload = require_activation(self.root)
+            kind = payload.get('license_type', 'perpetual').capitalize()
+            return f"{kind} single-machine ({payload.get('license_id', 'active')})"
+
+        return {'Workspace': str(self.root), 'License': check(license_summary, 'Active'),
+                'FFmpeg': check(ffmpeg_path, 'Ready'),
                 'FFprobe': check(ffprobe_path, 'Ready'), 'Local Qwen writer': check(writer, 'Ready'),
                 'Local narration': check(voice, 'Ready'),
                 'Animation': check(verify_approved_animation, 'Ready')}
@@ -186,18 +198,33 @@ def serve(studio, port):
             if path == '/':
                 try:
                     require_activation(studio.root)
-                except ActivationRequired:
+                except ActivationRequired as exc:
                     try:
-                        page = ACTIVATION_HTML.replace('__DEVICE__', machine_code()).replace('__STUDIO_TOKEN__', key)
+                        page = render_activation_page(
+                            machine_code(),
+                            key,
+                            status={'code': getattr(exc, 'code', 'missing'), 'reason': str(exc)},
+                        )
                         return self.respond(200, page.encode(), 'text/html; charset=utf-8')
-                    except ActivationRequired as exc:
-                        return self.json(503, {'error': str(exc)})
+                    except ActivationRequired as hw_exc:
+                        return self.json(503, {'error': str(hw_exc)})
                 page = (SOURCE / 'studio.html').read_text().replace('__STUDIO_TOKEN__', key)
                 return self.respond(200, page.encode(), 'text/html; charset=utf-8')
             try:
-                require_activation(studio.root)
-            except ActivationRequired:
-                return self.json(403, {'error': 'MAVIS is not activated for this computer.'})
+                license_payload = require_activation(studio.root)
+            except ActivationRequired as exc:
+                return self.json(403, {'error': str(exc), 'code': getattr(exc, 'code', 'invalid')})
+            if path == '/license':
+                device = license_payload.get('device', '')
+                return self.json(200, {
+                    'active': True,
+                    'license_type': license_payload.get('license_type', 'perpetual'),
+                    'license_id': license_payload.get('license_id', ''),
+                    'customer': license_payload.get('customer', ''),
+                    'order_ref': license_payload.get('order_ref', ''),
+                    'issued_at': license_payload.get('issued_at', ''),
+                    'device_short': (device[:12] + '…' + device[-8:]) if len(device) == 64 else '',
+                })
             if path == '/overview':
                 from mavis.production_status import overview
                 try:
@@ -227,7 +254,8 @@ def serve(studio, port):
             self.send_error(404)
 
         def do_POST(self):
-            if (not self.valid_host() or self.path not in ('/jobs', '/activation', '/schedule')
+            if (not self.valid_host()
+                    or self.path not in ('/jobs', '/activation', '/activation/appeal', '/schedule')
                     or not hmac.compare_digest(self.headers.get('X-Studio-Token', ''), key)):
                 return self.send_error(403)
             try:
@@ -251,8 +279,16 @@ def serve(studio, port):
                 if self.path == '/activation':
                     if not isinstance(data, dict) or set(data) != {'license'}:
                         raise ValueError('Expected a signed activation.')
-                    install_activation(studio.root, data['license'])
-                    return self.json(200, {'active': True})
+                    payload = install_activation(studio.root, data['license'])
+                    return self.json(200, {
+                        'active': True,
+                        'license_type': payload.get('license_type', 'perpetual'),
+                        'license_id': payload.get('license_id', ''),
+                    })
+                if self.path == '/activation/appeal':
+                    if not isinstance(data, dict) or not set(data).issubset({'email', 'note'}):
+                        raise ValueError('Expected email and optional note.')
+                    return self.json(200, submit_appeal(studio.root, data.get('email', ''), data.get('note', '')))
                 if not isinstance(data, dict):
                     raise ValueError('Invalid job.')
                 return self.json(200, {'job': studio.start(data)})
