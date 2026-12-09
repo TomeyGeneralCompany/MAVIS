@@ -1,6 +1,7 @@
 """One-time perpetual hardware-locked licenses verified with Ed25519."""
 import base64
 import hashlib
+import hmac
 import ipaddress
 import json
 import os
@@ -13,8 +14,8 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.parse import urlencode, urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 import uuid
 
 PUBLIC_KEY = Path(__file__).with_name("activation-public.pem")
@@ -23,6 +24,12 @@ DBUS_MACHINE_ID = Path("/var/lib/dbus/machine-id")
 KEY_PREFIX = "MAV1"
 PRODUCT_ID = "mavis"
 LICENSE_TYPE_PERPETUAL = "perpetual"
+GUMROAD_VERIFY_URL = "https://api.gumroad.com/v2/licenses/verify"
+# Set this to your Gumroad MAVIS product_id once created, or override via MAVIS_GUMROAD_PRODUCT_ID.
+GUMROAD_PRODUCT_ID = ""
+GUMROAD_MAX_USES = 2
+GUMROAD_RECEIPT_FORMAT = "MAV-GUM1"
+_GUMROAD_KEY_RE = re.compile(r"^[A-Za-z0-9]{8}(?:-[A-Za-z0-9]{8}){3}$")
 
 _ED25519_SPKI_PREFIX = bytes.fromhex("302a300506032b6570032100")
 _ED25519_PKCS8_PREFIX = bytes.fromhex("302e020100300506032b657004220420")
@@ -529,10 +536,163 @@ def _validate_payload_schema(payload):
     return version
 
 
+
+def looks_like_gumroad_key(raw):
+    """Return True if raw matches Gumroad's 32-char XXXXXXXX-XXXXXXXX-XXXXXXXX-XXXXXXXX format."""
+    return isinstance(raw, str) and bool(_GUMROAD_KEY_RE.fullmatch(raw.strip()))
+
+
+def _gumroad_receipt_mac(payload, device, public_key=None):
+    pem_bytes = Path(public_key or PUBLIC_KEY).read_bytes()
+    pub_der = _pem_to_der(pem_bytes, "PUBLIC KEY")
+    mac_key = hashlib.sha256(pub_der + b":mav-gum1:" + device.encode("ascii")).digest()
+    return hmac.new(mac_key, payload_bytes(payload), hashlib.sha256).hexdigest()
+
+
+def verify_gumroad_key(raw_key, device=None, *, product_id=None, public_key=None, timeout=15):
+    """Verify a Gumroad license key once online (uses <= 2) and bind a permanent offline receipt."""
+    clean_key = str(raw_key or "").strip().upper()
+    if not _GUMROAD_KEY_RE.fullmatch(clean_key):
+        raise ActivationRequired("Invalid Gumroad license key format.", code="invalid")
+
+    resolved_product_id = (
+        str(product_id).strip()
+        if product_id is not None
+        else (os.environ.get("MAVIS_GUMROAD_PRODUCT_ID") or GUMROAD_PRODUCT_ID).strip()
+    )
+    if not resolved_product_id:
+        raise ActivationRequired(
+            "Gumroad online activation is not configured for this build yet. "
+            "Set MAVIS_GUMROAD_PRODUCT_ID or paste a MAV1... license key.",
+            code="invalid",
+        )
+
+    target_device = device if device is not None else machine_code()
+    if not isinstance(target_device, str) or not re.fullmatch(r"[a-f0-9]{64}", target_device):
+        raise ActivationRequired("Invalid local hardware device code.", code="invalid")
+
+    body = urlencode({
+        "product_id": resolved_product_id,
+        "license_key": clean_key,
+        "increment_uses_count": "true",
+    }).encode("utf-8")
+    req = Request(
+        GUMROAD_VERIFY_URL,
+        data=body,
+        headers={
+            "Content-Type": "application/x-www-form-urlencoded",
+            "Accept": "application/json",
+            "User-Agent": "MAVIS/0.3.0",
+        },
+        method="POST",
+    )
+    try:
+        with urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except HTTPError as exc:
+        detail = ""
+        try:
+            err_body = json.loads(exc.read().decode("utf-8", "replace"))
+            detail = str(err_body.get("message") or "").strip()
+        except Exception:
+            pass
+        raise ActivationRequired(
+            detail or f"Gumroad rejected this license key (HTTP {exc.code}).",
+            code="invalid",
+        ) from exc
+    except (URLError, OSError, ValueError) as exc:
+        raise ActivationRequired(
+            f"Could not contact Gumroad to verify license key: {exc}",
+            code="invalid",
+        ) from exc
+
+    if not isinstance(data, dict) or data.get("success") is not True:
+        msg = str(data.get("message") or "Gumroad license key was not accepted.") if isinstance(data, dict) else "Invalid Gumroad response."
+        raise ActivationRequired(msg, code="invalid")
+
+    uses = int(data.get("uses") or 1)
+    if uses > GUMROAD_MAX_USES:
+        raise ActivationRequired(
+            f"This Gumroad license key has already reached its {GUMROAD_MAX_USES}-computer activation limit.",
+            code="invalid",
+        )
+
+    purchase = data.get("purchase") if isinstance(data.get("purchase"), dict) else {}
+    if purchase.get("refunded") or purchase.get("chargebacked") or purchase.get("disputed"):
+        raise ActivationRequired("This Gumroad purchase has been refunded or disputed.", code="invalid")
+    if purchase.get("subscription_ended_at") or purchase.get("subscription_cancelled_at") or purchase.get("subscription_failed_at"):
+        raise ActivationRequired("This Gumroad license is no longer active.", code="invalid")
+    resp_product_id = str(purchase.get("product_id") or "").strip()
+    if resp_product_id and resp_product_id != resolved_product_id:
+        raise ActivationRequired("This Gumroad license key belongs to a different product.", code="invalid")
+
+    sale_id = str(purchase.get("sale_id") or purchase.get("order_number") or uuid.uuid4().hex[:12]).strip()
+    customer = str(purchase.get("email") or purchase.get("full_name") or "").strip()[:120]
+    payload = {
+        "version": 2,
+        "product": PRODUCT_ID,
+        "license_type": LICENSE_TYPE_PERPETUAL,
+        "source": "gumroad",
+        "device": target_device,
+        "license_id": f"gumroad:{sale_id}",
+        "product_id": resolved_product_id,
+        "key_sha256": hashlib.sha256(clean_key.encode("utf-8")).hexdigest(),
+        "issued_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+    if customer:
+        payload["customer"] = customer
+    if sale_id:
+        payload["order_ref"] = sale_id[:120]
+    mac = _gumroad_receipt_mac(payload, target_device, public_key=public_key)
+    return {"format": GUMROAD_RECEIPT_FORMAT, "payload": payload, "mac": mac}
+
+
+def _verify_gumroad_receipt(envelope, device=None, public_key=None):
+    try:
+        if not isinstance(envelope, dict) or set(envelope) != {"format", "payload", "mac"}:
+            raise ValueError("Invalid Gumroad receipt envelope.")
+        if envelope["format"] != GUMROAD_RECEIPT_FORMAT:
+            raise ValueError("Unsupported Gumroad receipt format.")
+        payload = envelope["payload"]
+        if not isinstance(payload, dict):
+            raise ValueError("Invalid Gumroad receipt payload.")
+        required = {"version", "product", "license_type", "source", "device", "license_id", "product_id", "key_sha256", "issued_at"}
+        allowed = required | {"customer", "order_ref"}
+        keys = set(payload)
+        if not required.issubset(keys) or not keys.issubset(allowed):
+            raise ValueError("Invalid Gumroad receipt fields.")
+        if payload["version"] != 2 or payload["product"] != PRODUCT_ID or payload["license_type"] != LICENSE_TYPE_PERPETUAL or payload["source"] != "gumroad":
+            raise ValueError("Invalid Gumroad receipt product or license type.")
+        if not isinstance(payload["device"], str) or not re.fullmatch(r"[a-f0-9]{64}", payload["device"]):
+            raise ValueError("Invalid device code in Gumroad receipt.")
+        if not isinstance(payload["key_sha256"], str) or not re.fullmatch(r"[a-f0-9]{64}", payload["key_sha256"]):
+            raise ValueError("Invalid key digest in Gumroad receipt.")
+        if not isinstance(envelope["mac"], str) or not re.fullmatch(r"[a-f0-9]{64}", envelope["mac"]):
+            raise ValueError("Invalid Gumroad receipt MAC.")
+    except (ValueError, TypeError, KeyError) as exc:
+        raise ActivationRequired("Invalid Gumroad activation receipt.", code="invalid") from exc
+
+    expected_device = device if device is not None else machine_code()
+    if payload["device"] != expected_device:
+        raise ActivationRequired(
+            "Hardware lock mismatch: this license belongs to a different computer.",
+            code="hardware_mismatch",
+        )
+    try:
+        expected_mac = _gumroad_receipt_mac(payload, expected_device, public_key=public_key)
+    except (ValueError, OSError) as exc:
+        raise ActivationRequired("Invalid Gumroad activation receipt.", code="invalid") from exc
+    if not hmac.compare_digest(envelope["mac"], expected_mac):
+        raise ActivationRequired("Gumroad activation receipt integrity check failed.", code="tampered")
+    return payload
+
+
 def verify_license(data, device=None, public_key=None, *, verify_scripture=True):
     """Cryptographically verify a one-time hardware-locked MAVIS license."""
     try:
         envelope = parse_license_input(data)
+        if isinstance(envelope, dict) and envelope.get("format") == GUMROAD_RECEIPT_FORMAT:
+            return _verify_gumroad_receipt(envelope, device=device, public_key=public_key)
         if not isinstance(envelope, dict) or set(envelope) != {"payload", "signature"}:
             raise ValueError("Invalid license envelope.")
         payload = envelope["payload"]
@@ -630,7 +790,10 @@ def activation_status(root):
 
 
 def install_activation(root, data):
-    envelope = parse_license_input(data)
+    if looks_like_gumroad_key(data):
+        envelope = verify_gumroad_key(data)
+    else:
+        envelope = parse_license_input(data)
     payload = verify_license(envelope)
     path = license_path(root)
     path.parent.mkdir(parents=True, exist_ok=True)

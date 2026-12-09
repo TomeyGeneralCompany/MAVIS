@@ -43,8 +43,8 @@ HTML = """<!doctype html>
     <code id="device">__DEVICE__</code>
     <button type="button" class="secondary" id="copy-device">Copy</button>
   </div>
-  <label for="license">One-time license key (MAV1…) or signed activation JSON</label>
-  <textarea id="license" spellcheck="false" autocomplete="off" placeholder="Paste MAV1... license key or signed JSON activation"></textarea>
+  <label for="license">Gumroad license key, MAV1… key, or signed activation JSON</label>
+  <textarea id="license" spellcheck="false" autocomplete="off" placeholder="Paste your Gumroad key (XXXXXXXX-XXXXXXXX-XXXXXXXX-XXXXXXXX), MAV1... key, or signed JSON"></textarea>
   <div class="actions">
     <button type="button" id="activate">Activate MAVIS</button>
   </div>

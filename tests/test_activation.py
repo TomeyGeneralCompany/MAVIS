@@ -206,5 +206,92 @@ class ActivationTests(unittest.TestCase):
             self.assertNotEqual(mac_code, android_code)
 
 
+
+    def test_gumroad_activation_binds_hardware_and_runs_offline(self):
+        from mavis.activation import (
+            GUMROAD_RECEIPT_FORMAT,
+            looks_like_gumroad_key,
+            verify_gumroad_key,
+            verify_license,
+            install_activation,
+            require_activation,
+        )
+
+        key = "ABCD1234-EFGH5678-IJKL9012-MNOP3456"
+        self.assertTrue(looks_like_gumroad_key(key))
+        self.assertFalse(looks_like_gumroad_key("MAV1.abc.def"))
+
+        ok_resp = json.dumps({
+            "success": True,
+            "uses": 1,
+            "purchase": {
+                "product_id": "prod_mavis_test",
+                "sale_id": "SALE-999",
+                "email": "buyer@example.com",
+                "refunded": False,
+                "chargebacked": False,
+                "disputed": False,
+            },
+        }).encode("utf-8")
+
+        class _FakeResp:
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self): return ok_resp
+
+        with patch.dict(os.environ, {"MAVIS_GUMROAD_PRODUCT_ID": "prod_mavis_test"}), \
+             patch("mavis.activation.PUBLIC_KEY", self.pub), \
+             patch("mavis.activation.machine_code", return_value=self.device), \
+             patch("mavis.activation.urlopen", return_value=_FakeResp()) as mock_open:
+            payload = install_activation(self.root, key)
+            self.assertEqual(payload["source"], "gumroad")
+            self.assertEqual(payload["order_ref"], "SALE-999")
+            self.assertEqual(mock_open.call_count, 1)
+
+        with patch("mavis.activation.PUBLIC_KEY", self.pub), \
+             patch("mavis.activation.machine_code", return_value=self.device), \
+             patch("mavis.activation.urlopen", side_effect=AssertionError("Must stay offline")):
+            verified = require_activation(self.root)
+            self.assertEqual(verified["license_id"], "gumroad:SALE-999")
+
+        other_device = "b" * 64
+        with patch("mavis.activation.PUBLIC_KEY", self.pub), \
+             patch("mavis.activation.machine_code", return_value=other_device):
+            with self.assertRaises(ActivationRequired) as ctx:
+                require_activation(self.root)
+            self.assertEqual(ctx.exception.code, "hardware_mismatch")
+
+        receipt = json.loads((self.root / "activation.json").read_text(encoding="utf-8"))
+        self.assertEqual(receipt["format"], GUMROAD_RECEIPT_FORMAT)
+        receipt["payload"]["customer"] = "tampered@example.com"
+        with patch("mavis.activation.PUBLIC_KEY", self.pub):
+            with self.assertRaises(ActivationRequired) as ctx:
+                verify_license(receipt, device=self.device)
+            self.assertEqual(ctx.exception.code, "tampered")
+
+        over_resp = json.dumps({"success": True, "uses": 3, "purchase": {"product_id": "prod_mavis_test"}}).encode("utf-8")
+        class _OverResp(_FakeResp):
+            def read(self): return over_resp
+        with patch.dict(os.environ, {"MAVIS_GUMROAD_PRODUCT_ID": "prod_mavis_test"}), \
+             patch("mavis.activation.PUBLIC_KEY", self.pub), \
+             patch("mavis.activation.urlopen", return_value=_OverResp()):
+            with self.assertRaises(ActivationRequired):
+                verify_gumroad_key(key, device=self.device)
+
+        ref_resp = json.dumps({"success": True, "uses": 1, "purchase": {"product_id": "prod_mavis_test", "refunded": True}}).encode("utf-8")
+        class _RefResp(_FakeResp):
+            def read(self): return ref_resp
+        with patch.dict(os.environ, {"MAVIS_GUMROAD_PRODUCT_ID": "prod_mavis_test"}), \
+             patch("mavis.activation.PUBLIC_KEY", self.pub), \
+             patch("mavis.activation.urlopen", return_value=_RefResp()):
+            with self.assertRaises(ActivationRequired):
+                verify_gumroad_key(key, device=self.device)
+
+        with patch.dict(os.environ, {"MAVIS_GUMROAD_PRODUCT_ID": ""}, clear=False), \
+             patch("mavis.activation.GUMROAD_PRODUCT_ID", ""):
+            with self.assertRaises(ActivationRequired):
+                verify_gumroad_key(key, device=self.device)
+
+
 if __name__ == "__main__":
     unittest.main()

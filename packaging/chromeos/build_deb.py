@@ -43,7 +43,7 @@ def main():
 
         (root / "DEBIAN").mkdir(exist_ok=True)
         (root / "DEBIAN/control").write_text(
-            "Package: mavis\nVersion: 0.2.0\nArchitecture: all\n"
+            "Package: mavis\nVersion: 0.3.0\nArchitecture: all\n"
             "Maintainer: Tomey General Company LLC\n"
             "Depends: python3, python3-venv, ffmpeg, xdg-utils, util-linux, curl, git, cmake, build-essential, ca-certificates\n"
             "Description: MAVIS local video production studio for ChromeOS Linux (Crostini)\n",
