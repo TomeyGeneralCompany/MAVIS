@@ -1,7 +1,7 @@
 [Setup]
 AppId={{D45AC6CD-BBC6-440D-986A-78101B58AEFD}
 AppName=MAVIS
-AppVersion=0.3.0
+AppVersion=0.3.1
 AppPublisher=Tomey General Company, LLC
 DefaultDirName={localappdata}\Programs\MAVIS
 DefaultGroupName=MAVIS

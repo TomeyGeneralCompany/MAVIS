@@ -582,7 +582,7 @@ def verify_gumroad_key(raw_key, device=None, *, product_id=None, public_key=None
         headers={
             "Content-Type": "application/x-www-form-urlencoded",
             "Accept": "application/json",
-            "User-Agent": "MAVIS/0.3.0",
+            "User-Agent": "MAVIS/0.3.1",
         },
         method="POST",
     )

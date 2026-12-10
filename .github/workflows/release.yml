@@ -26,7 +26,7 @@ jobs:
       - name: Build Linux, ChromeOS, and KaiOS packages
         run: |
           VER="${GITHUB_REF_NAME#v}"
-          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] || [ -z "$VER" ]; then VER="0.3.0"; fi
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] || [ -z "$VER" ]; then VER="0.3.1"; fi
           mkdir -p dist
           python3 packaging/deb.py "dist/mavis_${VER}_all.deb"
           python3 packaging/chromeos/build_deb.py "dist/mavis-chromeos_${VER}_all.deb"
@@ -53,7 +53,7 @@ jobs:
       - name: Build macOS DMG
         run: |
           VER="${GITHUB_REF_NAME#v}"
-          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] || [ -z "$VER" ]; then VER="0.3.0"; fi
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] || [ -z "$VER" ]; then VER="0.3.1"; fi
           ./packaging/macos/build_dmg.sh
           cp dist/MAVIS-macOS.dmg "dist/MAVIS-${VER}-macOS.dmg"
           ls -lh "dist/MAVIS-${VER}-macOS.dmg"
@@ -81,7 +81,7 @@ jobs:
         shell: pwsh
         run: |
           ./packaging/windows/build.ps1
-          $ver = if ($env:GITHUB_REF_NAME -and $env:GITHUB_REF_NAME.StartsWith('v')) { $env:GITHUB_REF_NAME.Substring(1) } else { '0.3.0' }
+          $ver = if ($env:GITHUB_REF_NAME -and $env:GITHUB_REF_NAME.StartsWith('v')) { $env:GITHUB_REF_NAME.Substring(1) } else { '0.3.1' }
           Copy-Item dist/MAVIS-Windows-Setup.exe "dist/MAVIS-$ver-Windows-Setup.exe"
           Get-Item "dist/MAVIS-$ver-Windows-Setup.exe"
       - uses: actions/upload-artifact@v4

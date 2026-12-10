@@ -3,7 +3,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-APP_VER="0.3.0"
+APP_VER="0.3.1"
 BUILD_DIR="$ROOT/build/macos"
 APP_BUNDLE="$BUILD_DIR/MAVIS.app"
 APP_RES="$APP_BUNDLE/Contents/Resources/app"
