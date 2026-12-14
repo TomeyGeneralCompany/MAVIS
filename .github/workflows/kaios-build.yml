@@ -151,8 +151,8 @@ jobs:
             ARCH="${pair%%:*}"
             ABI="${pair#*:}"
             cmake -S /tmp/llama-kaios -B "/tmp/llama-$ARCH"               -DCMAKE_TOOLCHAIN_FILE="$NDK_DIR/build/cmake/android.toolchain.cmake"               -DANDROID_ABI="$ABI"               -DANDROID_PLATFORM=android-21               -DANDROID_STL=c++_static               -DCMAKE_BUILD_TYPE=Release               -DBUILD_SHARED_LIBS=OFF               -DGGML_OPENMP=OFF               -DGGML_LLAMAFILE=OFF               -DLLAMA_CURL=OFF               -DLLAMA_BUILD_TOOLS=ON               -DLLAMA_BUILD_TESTS=OFF               -DLLAMA_BUILD_EXAMPLES=OFF               -DLLAMA_BUILD_SERVER=OFF
-            cmake --build "/tmp/llama-$ARCH" --target llama-cli -j "$(nproc)"
-            BIN_PATH="$(find "/tmp/llama-$ARCH" -type f -name 'llama-cli' | head -n 1)"
+            cmake --build "/tmp/llama-$ARCH" --target llama-completion -j "$(nproc)"
+            BIN_PATH="$(find "/tmp/llama-$ARCH" -type f -name 'llama-completion' | head -n 1)"
             test -f "$BIN_PATH"
             cp "$BIN_PATH" "dist/kaios-bundle/$ARCH/llama-cli"
             "$TC/llvm-strip" --strip-unneeded "dist/kaios-bundle/$ARCH/llama-cli" || true
