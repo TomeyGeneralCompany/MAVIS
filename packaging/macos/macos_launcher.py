@@ -19,7 +19,13 @@ def _ensure_path():
 def main():
     _ensure_path()
     os.environ["PYTHONUTF8"] = "1"
-    from mavis.platform_support import load_env_file, voice_engine, workspace
+    from mavis.platform_support import (
+        disable_macos_schedule,
+        enable_macos_schedule,
+        load_env_file,
+        voice_engine,
+        workspace,
+    )
 
     root = workspace()
     root.mkdir(parents=True, exist_ok=True)
@@ -34,6 +40,16 @@ def main():
     elif "--setup" in sys.argv:
         import runpy
         runpy.run_path(str(APP_DIR / "packaging/macos/provision.py"), run_name="__main__")
+    elif "--install-schedule" in sys.argv:
+        plist = enable_macos_schedule(root)
+        print(f"Enabled MAVIS 5-minute macOS launchd schedule: {plist}", flush=True)
+    elif "--uninstall-schedule" in sys.argv:
+        removed = disable_macos_schedule()
+        print("Removed MAVIS macOS launchd schedule." if removed else "No MAVIS launchd schedule was installed.", flush=True)
+    elif "--headless" in sys.argv:
+        import local_studio
+        sys.argv = [sys.argv[0], "--port", "0", "--no-browser"]
+        local_studio.main()
     else:
         import local_studio
         sys.argv = [sys.argv[0], "--port", "0"]
@@ -51,7 +67,11 @@ if __name__ == "__main__":
         log_path = root / "macos-error.log"
         with log_path.open("a", encoding="utf-8") as log:
             traceback.print_exc(file=log)
-        if sys.platform == "darwin" and "--tick" not in sys.argv and "--setup" not in sys.argv:
+        headless_or_cli = any(
+            flag in sys.argv
+            for flag in ("--tick", "--setup", "--headless", "--install-schedule", "--uninstall-schedule")
+        )
+        if sys.platform == "darwin" and not headless_or_cli:
             msg = f"MAVIS could not start. See {log_path}"
             subprocess.run(
                 ["osascript", "-e", 'on run argv\ndisplay alert "MAVIS" message (item 1 of argv) as critical\nend run', msg],

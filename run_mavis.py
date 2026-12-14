@@ -13,8 +13,8 @@ ROOT = workspace()
 def boot():
     ROOT.mkdir(parents=True, exist_ok=True)
     os.chdir(ROOT)
-    from dotenv import load_dotenv
-    load_dotenv(ROOT / '.env')
+    from mavis.platform_support import load_env_file
+    load_env_file(ROOT / '.env')
 
 def daily_publication_times(anchor, count):
     """Space 1–5 publications evenly through a local calendar day."""

@@ -243,6 +243,25 @@ def serve(studio, port, *, lan_pair=False, bind_host='127.0.0.1', pair_token=Non
             if not self.valid_host():
                 return self.send_error(403)
             path = urlsplit(self.path).path
+            if path == '/manifest.webmanifest':
+                manifest_file = SOURCE / 'packaging' / 'chromeos' / 'manifest.webmanifest'
+                if manifest_file.is_file():
+                    return self.respond(200, manifest_file.read_bytes(), 'application/manifest+json')
+                fallback = json.dumps({
+                    'name': 'MAVIS Control Room',
+                    'short_name': 'MAVIS',
+                    'start_url': '/',
+                    'display': 'standalone',
+                    'background_color': '#c90823',
+                    'theme_color': '#c90823',
+                    'icons': [{'src': '/icon.png', 'sizes': '512x512', 'type': 'image/png'}],
+                }).encode('utf-8')
+                return self.respond(200, fallback, 'application/manifest+json')
+            if path == '/icon.png':
+                icon_file = SOURCE / 'packaging' / 'icon.png'
+                if icon_file.is_file():
+                    return self.respond(200, icon_file.read_bytes(), 'image/png')
+                return self.send_error(404)
             if path == '/':
                 if lan_pair and not self._is_loopback_client():
                     return self.json(200, {'service': 'MAVIS', 'mode': 'lan-pair'})

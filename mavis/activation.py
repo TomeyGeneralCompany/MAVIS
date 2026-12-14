@@ -369,7 +369,10 @@ def _android_hardware_anchors():
         if val:
             anchors[key] = val
 
-    android_id = _clean_anchor(_run_probe(["settings", "get", "secure", "android_id"]))
+    android_id = _clean_anchor(
+        os.environ.get("MAVIS_ANDROID_ID", "")
+        or _run_probe(["settings", "get", "secure", "android_id"])
+    )
     if android_id and re.fullmatch(r"[0-9a-f]{16,64}", android_id):
         anchors["android_id"] = android_id
     else:

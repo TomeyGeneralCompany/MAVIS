@@ -1,19 +1,30 @@
-MAVIS for Android (arm64, 8 GB+ RAM recommended)
+MAVIS for Android (Standalone APK — arm64-v8a & ChromeOS ARC++ x86_64)
 
-Because Android sandboxes do not allow standard Play Store APKs to run desktop
-C++ AI daemons directly, MAVIS on Android uses two pieces:
+MAVIS ships as a self-contained Android APK with Python 3.11 embedded via
+Chaquopy, a persistent ForegroundService + WorkManager 15-minute scheduler,
+hardware-bound perpetual MAV1 licensing, and an optional on-device llama.cpp
+server for 100% local script generation.
 
-1. Local Termux Runtime (runs Python, FFmpeg, qwen-tts, and MAVIS locally):
-   - Install Termux (from F-Droid) on your Android device.
-   - Copy the MAVIS folder onto your device and run:
-       bash packaging/android/install-termux.sh
-   - Start MAVIS anytime with:
-       mavis
-   - Note: Local Qwen3 script writing requires Ollama (or you can supply your
-     own script in the studio while using local Qwen voice + FFmpeg rendering).
+1. Install the APK:
+   - Download MAVIS-Android.apk from GitHub Actions / Releases (or build locally):
+       python3 packaging/android/sync_android_python.py
+       cd packaging/android/app && gradle assembleRelease
+   - Sideload MAVIS-Android.apk onto your Android 8.0+ (arm64) phone/tablet or
+     ChromeOS Chromebook with Android Apps (ARC++) enabled.
 
-2. Android App Wrapper (packaging/android/app/):
-   - Open packaging/android/app in Android Studio (or run ./gradlew assembleRelease)
-     to build the MAVIS Android APK.
-   - The APK wraps http://127.0.0.1:8765 strictly on loopback with no external
-     cleartext traffic allowed.
+2. First Launch & Activation:
+   - Open MAVIS. The embedded Python Control Room starts automatically on
+     http://127.0.0.1:8765 inside the native Android WebView.
+   - Copy your Android Hardware Device Code and paste your one-time perpetual
+     MAV1 license key to unlock permanently.
+
+3. Local AI Setup (Tab: "Local AI & Device"):
+   - Tap a Qwen GGUF preset (Qwen3 4B for 8 GB+ RAM, Qwen2.5 1.5B for 4-6 GB RAM)
+     or import a local .gguf file, then tap "Start On-Device llama-server".
+   - Alternatively, enter a LAN Ollama URL if you prefer offloading writing to
+     a PC on your local Wi-Fi.
+   - Tap "Allow Unrestricted Battery" so background scheduled ticks run reliably.
+
+4. Power-User Termux Mode (Optional):
+   - If you also want native Termux FFmpeg + qwen-tts compilation on Android,
+     packaging/android/install-termux.sh remains available as an optional CLI path.

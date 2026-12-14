@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=MAVIS
+GenericName=Local Video Studio
+Comment=MAVIS local automated video production studio for ChromeOS
+Exec=/usr/bin/mavis-chromeos
+Icon=/usr/share/mavis/packaging/icon.png
+Terminal=false
+Categories=AudioVideo;Video;
+Keywords=video;studio;shorts;mavis;
+StartupNotify=true
+StartupWMClass=MAVIS

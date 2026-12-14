@@ -1,0 +1,86 @@
+name: Build MAVIS Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'mavis/**'
+      - 'local_studio.py'
+      - 'run_mavis.py'
+      - 'studio.html'
+      - 'requirements.txt'
+      - 'packaging/android/**'
+      - '.github/workflows/android-apk.yml'
+  pull_request:
+    paths:
+      - 'mavis/**'
+      - 'local_studio.py'
+      - 'run_mavis.py'
+      - 'studio.html'
+      - 'packaging/android/**'
+      - '.github/workflows/android-apk.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  android-apk:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Sync MAVIS Python runtime and launcher icons
+        run: |
+          python3 -m pip install Pillow
+          python3 packaging/android/sync_android_python.py
+
+      - name: Set up Android SDK & NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK 27 and CMake
+        run: |
+          sdkmanager "ndk;27.2.12479018" "cmake;3.22.1" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Cross-compile static ARM64 llama-server for Android
+        run: |
+          NDK="$ANDROID_HOME/ndk/27.2.12479018"
+          git clone --depth 1 https://github.com/ggml-org/llama.cpp.git /tmp/llama.cpp
+          cmake -S /tmp/llama.cpp -B /tmp/llama-build-arm64             -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake"             -DANDROID_ABI=arm64-v8a             -DANDROID_PLATFORM=android-26             -DCMAKE_BUILD_TYPE=Release             -DBUILD_SHARED_LIBS=OFF             -DGGML_OPENMP=OFF             -DGGML_LLAMAFILE=OFF             -DLLAMA_BUILD_SERVER=ON             -DLLAMA_BUILD_TESTS=OFF             -DLLAMA_BUILD_EXAMPLES=OFF
+          cmake --build /tmp/llama-build-arm64 --target llama-server -j "$(nproc)"
+          mkdir -p packaging/android/app/app/src/main/jniLibs/arm64-v8a
+          cp /tmp/llama-build-arm64/bin/llama-server packaging/android/app/app/src/main/jniLibs/arm64-v8a/libllama_server.so
+          chmod +x packaging/android/app/app/src/main/jniLibs/arm64-v8a/libllama_server.so
+
+      - name: Build Android APK
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.10.2
+      - name: Assemble release APK
+        working-directory: packaging/android/app
+        env:
+          MAVIS_KEYSTORE_PATH: ${{ secrets.MAVIS_KEYSTORE_PATH }}
+          MAVIS_KEYSTORE_PASSWORD: ${{ secrets.MAVIS_KEYSTORE_PASSWORD }}
+          MAVIS_KEY_ALIAS: ${{ secrets.MAVIS_KEY_ALIAS }}
+          MAVIS_KEY_PASSWORD: ${{ secrets.MAVIS_KEY_PASSWORD }}
+        run: |
+          gradle assembleRelease --no-daemon
+          mkdir -p ../../../dist
+          cp app/build/outputs/apk/release/*.apk ../../../dist/MAVIS-Android.apk
+          sha256sum ../../../dist/MAVIS-Android.apk > ../../../dist/MAVIS-Android-SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MAVIS-Android-APK
+          path: |
+            dist/MAVIS-Android.apk
+            dist/MAVIS-Android-SHA256SUMS.txt

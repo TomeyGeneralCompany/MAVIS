@@ -1,0 +1,8 @@
+[Unit]
+Description=MAVIS Scheduled Production Tick
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/mavis-chromeos --tick
+Nice=10

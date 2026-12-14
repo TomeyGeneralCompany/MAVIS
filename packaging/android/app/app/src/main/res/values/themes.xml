@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.MAVIS" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="colorPrimary">#C90823</item>
+        <item name="colorPrimaryVariant">#99061B</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSecondary">#01CAC4</item>
+        <item name="colorOnSecondary">#FFFFFF</item>
+        <item name="android:statusBarColor">#99061B</item>
+        <item name="android:navigationBarColor">#1A0A0D</item>
+    </style>
+</resources>

@@ -1,0 +1,19 @@
+{
+  "name": "MAVIS Control Room",
+  "short_name": "MAVIS",
+  "description": "Local automated video production studio by Tomey General Company.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#c90823",
+  "theme_color": "#c90823",
+  "icons": [
+    {
+      "src": "/icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

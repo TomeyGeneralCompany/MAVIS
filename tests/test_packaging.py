@@ -58,11 +58,14 @@ class PackagingTests(unittest.TestCase):
 
 
     def test_all_platform_wrappers_present_and_valid(self):
+        import json
         import xml.etree.ElementTree as ET
         for py_rel in (
             "packaging/macos/macos_launcher.py",
             "packaging/macos/provision.py",
             "packaging/chromeos/build_deb.py",
+            "packaging/android/sync_android_python.py",
+            "packaging/android/app/app/src/main/python/android_runtime.py",
         ):
             ast.parse((ROOT / py_rel).read_text(encoding="utf-8"))
         for sh_rel in (
@@ -75,11 +78,31 @@ class PackagingTests(unittest.TestCase):
         for xml_rel in (
             "packaging/android/app/app/src/main/AndroidManifest.xml",
             "packaging/android/app/app/src/main/res/xml/network_security_config.xml",
+            "packaging/android/app/app/src/main/res/values/strings.xml",
+            "packaging/android/app/app/src/main/res/values/themes.xml",
         ):
             ET.fromstring((ROOT / xml_rel).read_text(encoding="utf-8"))
-        self.assertTrue((ROOT / "packaging/android/app/app/src/main/java/com/tomeygeneral/mavis/MainActivity.kt").is_file())
+        for kt_rel in (
+            "MavisApp.kt",
+            "MavisForegroundService.kt",
+            "MavisTickWorker.kt",
+            "BootReceiver.kt",
+            "LocalAiManager.kt",
+            "MainActivity.kt",
+        ):
+            self.assertTrue(
+                (ROOT / "packaging/android/app/app/src/main/java/com/tomeygeneral/mavis" / kt_rel).is_file(),
+                f"Missing {kt_rel}",
+            )
+        self.assertTrue((ROOT / "packaging/macos/MavisNativeApp.swift").is_file())
+        self.assertTrue((ROOT / "packaging/chromeos/mavis-chromeos.desktop").is_file())
+        self.assertTrue((ROOT / "packaging/chromeos/mavis-tick.service").is_file())
+        self.assertTrue((ROOT / "packaging/chromeos/mavis-tick.timer").is_file())
+        chrome_manifest = json.loads((ROOT / "packaging/chromeos/manifest.webmanifest").read_text(encoding="utf-8"))
+        self.assertEqual(chrome_manifest["display"], "standalone")
         self.assertTrue((ROOT / ".github/workflows/macos-installer.yml").is_file())
         self.assertTrue((ROOT / ".github/workflows/windows-installer.yml").is_file())
+        self.assertTrue((ROOT / ".github/workflows/android-apk.yml").is_file())
 
 
     def test_kaios_packages_build_cleanly(self):

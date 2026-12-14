@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MAVIS</string>
+    <string name="channel_name">MAVIS Local Studio</string>
+    <string name="channel_desc">Keeps the local MAVIS production studio and scheduled ticks running on-device.</string>
+</resources>

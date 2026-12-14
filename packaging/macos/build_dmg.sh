@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build native macOS MAVIS.app bundle and distributable dist/MAVIS-macOS.dmg.
+# Build native macOS MAVIS.app bundle (Swift AppKit/WKWebView + menu bar) and dist/MAVIS-macOS.dmg.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -19,12 +19,22 @@ done
 for d in mavis examples voice-runtime; do
   cp -R "$ROOT/$d" "$APP_RES/$d"
 done
-mkdir -p "$APP_RES/packaging/macos"
+mkdir -p "$APP_RES/packaging/macos" "$APP_RES/packaging/chromeos"
 cp "$ROOT/packaging/provision.py" "$APP_RES/packaging/provision.py"
+cp "$ROOT/packaging/icon.png" "$APP_RES/packaging/icon.png"
+cp "$ROOT/packaging/tomey-seal.png" "$APP_RES/packaging/tomey-seal.png"
+cp "$ROOT/packaging/chromeos/manifest.webmanifest" "$APP_RES/packaging/chromeos/manifest.webmanifest"
 cp "$ROOT/packaging/macos/macos_launcher.py" "$APP_RES/packaging/macos/macos_launcher.py"
 cp "$ROOT/packaging/macos/provision.py" "$APP_RES/packaging/macos/provision.py"
+cp "$ROOT/packaging/macos/MavisNativeApp.swift" "$APP_RES/packaging/macos/MavisNativeApp.swift"
 cp "$ROOT/packaging/macos/INSTALL.txt" "$APP_RES/INSTALL.txt"
 find "$APP_RES" -type d -name '__pycache__' -exec rm -rf {} +
+
+# Compile native Swift AppKit + WKWebView + menu bar shell on macOS
+if command -v swiftc >/dev/null 2>&1 && [ "$(uname -s)" = "Darwin" ]; then
+  swiftc -O     -framework AppKit     -framework WebKit     "$ROOT/packaging/macos/MavisNativeApp.swift"     -o "$APP_BUNDLE/Contents/MacOS/MAVIS-Native"
+  chmod +x "$APP_BUNDLE/Contents/MacOS/MAVIS-Native"
+fi
 
 if command -v sips >/dev/null 2>&1 && command -v iconutil >/dev/null 2>&1; then
   ICONSET="$BUILD_DIR/MAVIS.iconset"
@@ -54,6 +64,10 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
   <key>CFBundleVersion</key><string>${APP_VER}</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSAllowsLocalNetworking</key><true/>
+  </dict>
 </dict>
 </plist>
 PLIST
@@ -62,10 +76,17 @@ cat > "$APP_BUNDLE/Contents/MacOS/MAVIS" <<'LAUNCHER'
 #!/usr/bin/env bash
 set -euo pipefail
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
-APP_RES="$(cd "$(dirname "$0")/../Resources/app" && pwd)"
+BIN_DIR="$(cd "$(dirname "$0")" && pwd)"
+APP_RES="$(cd "$BIN_DIR/../Resources/app" && pwd)"
 DATA_DIR="$HOME/Library/Application Support/MAVIS"
 VENV="$DATA_DIR/runtime"
 mkdir -p "$DATA_DIR/data"
+
+# If launched normally from Finder/Dock with no CLI flags, start the native Swift AppKit/WKWebView shell.
+if [ "$#" -eq 0 ] && [ -x "$BIN_DIR/MAVIS-Native" ]; then
+  exec "$BIN_DIR/MAVIS-Native"
+fi
+
 PY="$(command -v python3 || true)"
 if [ -z "$PY" ]; then
   osascript -e 'display alert "MAVIS" message "Python 3 is required. Install Python 3.11+ from python.org or Homebrew, then reopen MAVIS." as critical'

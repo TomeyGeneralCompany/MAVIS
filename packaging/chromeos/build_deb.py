@@ -1,38 +1,49 @@
-"""Build a ChromeOS (Crostini Linux) Debian package. Requires dpkg-deb."""
+"""Build a ChromeOS Crostini .deb package with standalone app window, PWA manifest, and systemd timer."""
 import argparse
 from pathlib import Path
 import shutil
 import subprocess
-from tempfile import TemporaryDirectory
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 FILES = (
-    "studio.html", "local_studio.py", "run_mavis.py", "configure_media.py",
-    "requirements.txt", "packaging/provision.py", "mavis/activation-public.pem",
-    ".env.example", "examples/channel-settings.json", "examples/media-profile.json",
-    "examples/voice-profile.json", "voice-runtime/model-files.json",
-    "voice-runtime/LICENSE-engine.txt", "LICENSE", "THIRD_PARTY_LICENSES.md",
+    "studio.html",
+    "local_studio.py",
+    "run_mavis.py",
+    "configure_media.py",
+    "requirements.txt",
+    ".env.example",
+    "LICENSE",
+    "THIRD_PARTY_LICENSES.md",
 )
+DIRS = ("mavis", "examples", "voice-runtime")
+
+
+def _ignore(_src, names):
+    return {n for n in names if n == "__pycache__" or n.endswith((".pyc", ".pyo"))}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("target", type=Path, nargs="?", default=ROOT / "dist/mavis-chromeos.deb")
+    parser.add_argument("target", nargs="?", type=Path, default=Path("mavis-chromeos.deb"))
     args = parser.parse_args()
-    args.target.parent.mkdir(parents=True, exist_ok=True)
-
-    with TemporaryDirectory() as directory:
+    with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         app = root / "usr/share/mavis"
-        for name in (*FILES, *(str(p.relative_to(ROOT)) for p in (ROOT / "mavis").glob("*.py"))):
-            target = app / name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(ROOT / name, target)
-
+        app.mkdir(parents=True)
+        for name in FILES:
+            shutil.copyfile(ROOT / name, app / name)
+        for name in DIRS:
+            shutil.copytree(ROOT / name, app / name, ignore=_ignore)
         mappings = (
-            (ROOT / "packaging/chromeos/chromeos-launch.sh", "usr/bin/mavis", 0o755),
-            (ROOT / "packaging/icon.png", "usr/share/icons/hicolor/128x128/apps/mavis.png", 0o644),
-            (ROOT / "packaging/mavis.desktop", "usr/share/applications/mavis.desktop", 0o644),
+            (ROOT / "packaging/provision.py", "usr/share/mavis/packaging/provision.py", 0o755),
+            (ROOT / "packaging/icon.png", "usr/share/mavis/packaging/icon.png", 0o644),
+            (ROOT / "packaging/tomey-seal.png", "usr/share/mavis/packaging/tomey-seal.png", 0o644),
+            (ROOT / "packaging/chromeos/manifest.webmanifest", "usr/share/mavis/packaging/chromeos/manifest.webmanifest", 0o644),
+            (ROOT / "packaging/chromeos/mavis-tick.service", "usr/share/mavis/packaging/chromeos/mavis-tick.service", 0o644),
+            (ROOT / "packaging/chromeos/mavis-tick.timer", "usr/share/mavis/packaging/chromeos/mavis-tick.timer", 0o644),
+            (ROOT / "packaging/chromeos/chromeos-launch.sh", "usr/bin/mavis-chromeos", 0o755),
+            (ROOT / "packaging/chromeos/mavis-chromeos.desktop", "usr/share/applications/mavis.desktop", 0o644),
             (ROOT / "packaging/postinst", "DEBIAN/postinst", 0o755),
         )
         for source, target, mode in mappings:
@@ -40,7 +51,7 @@ def main():
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, dest)
             dest.chmod(mode)
-
+        (root / "usr/bin/mavis").symlink_to("mavis-chromeos")
         (root / "DEBIAN").mkdir(exist_ok=True)
         (root / "DEBIAN/control").write_text(
             "Package: mavis\nVersion: 0.3.1\nArchitecture: all\n"

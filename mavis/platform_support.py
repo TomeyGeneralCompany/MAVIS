@@ -36,6 +36,9 @@ def voice_engine():
 
 
 def voice_binary():
+    override = os.environ.get('MAVIS_VOICE_BINARY')
+    if override:
+        return Path(override).expanduser()
     engine = voice_engine()
     if WINDOWS:
         return engine / 'source/build/Release/qwen-tts.exe'
@@ -97,6 +100,16 @@ def enable_macos_schedule(root):
     subprocess.run(['launchctl', 'unload', str(plist_path)], check=False)
     subprocess.run(['launchctl', 'load', '-w', str(plist_path)], check=True)
     return plist_path
+
+
+def disable_macos_schedule():
+    """Unload and remove the per-user macOS launchd agent if present."""
+    plist_path = Path.home() / 'Library' / 'LaunchAgents' / 'com.tomeygeneral.mavis.plist'
+    if plist_path.exists():
+        subprocess.run(['launchctl', 'unload', str(plist_path)], check=False)
+        plist_path.unlink(missing_ok=True)
+        return True
+    return False
 
 
 def load_env_file(path):
