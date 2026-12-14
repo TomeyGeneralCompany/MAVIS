@@ -24,7 +24,7 @@ def _icon_bytes(size):
 
 def _write_app_zip(zip_path, *, include_v2=True, include_v3=True):
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        for rel in ("index.html", "style.css", "app.js"):
+        for rel in ("index.html", "style.css", "avi_muxer.js", "app.js"):
             zf.write(APP_DIR / rel, rel)
         if include_v2:
             zf.write(APP_DIR / "manifest.webapp", "manifest.webapp")
@@ -41,7 +41,7 @@ def build(out_dir=None):
     # KaiOS 2.5 OmniSD / Wallace Toolbox package (metadata.json + application.zip)
     inner_buf = io.BytesIO()
     with zipfile.ZipFile(inner_buf, "w", compression=zipfile.ZIP_DEFLATED) as inner:
-        for rel in ("index.html", "style.css", "app.js", "manifest.webapp"):
+        for rel in ("index.html", "style.css", "avi_muxer.js", "app.js", "manifest.webapp"):
             inner.write(APP_DIR / rel, rel)
         inner.writestr("icons/icon-56.png", _icon_bytes(56))
         inner.writestr("icons/icon-112.png", _icon_bytes(112))
