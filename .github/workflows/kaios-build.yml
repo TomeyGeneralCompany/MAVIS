@@ -74,35 +74,40 @@ jobs:
 
   cross-compile-kaios-arm:
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     needs: test-daemon-and-packages
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install build tools & Pillow
+      - name: Install cross-build helpers
         run: |
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build autoconf automake pkg-config yasm nasm curl
           python3 -m pip install Pillow
-      - name: Set up Android NDK 27 (Bionic ABI matches KaiOS 2.5 & 3.x Gonk)
-        uses: android-actions/setup-android@v3
-      - name: Install NDK 27
-        run: sdkmanager "ndk;27.2.12479018"
+
+      - name: Locate pre-installed Android NDK (Bionic ABI matches KaiOS 2.5 & 3.x Gonk)
+        run: |
+          NDK_DIR="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-}}"
+          if [ -z "$NDK_DIR" ] || [ ! -d "$NDK_DIR" ]; then
+            NDK_DIR="$(ls -d "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/ndk/* 2>/dev/null | sort -V | tail -n 1)"
+          fi
+          echo "Using Android NDK: $NDK_DIR"
+          test -d "$NDK_DIR"
+          echo "NDK_DIR=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "TC=$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin" >> "$GITHUB_ENV"
 
       - name: Cross-compile mavis-kaiosd for ARMv7 (KaiOS 2.5) and ARM64 (KaiOS 3.x)
         run: |
-          NDK="$ANDROID_HOME/ndk/27.2.12479018"
-          TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
           mkdir -p dist/kaios-bundle/armv7 dist/kaios-bundle/arm64
           "$TC/armv7a-linux-androideabi21-clang" -O2 -std=c11 -Wall -Wextra -Wno-format-truncation -static             -o dist/kaios-bundle/armv7/mavis-kaiosd packaging/kaios/native/mavis_kaios_daemon.c -lm
           "$TC/aarch64-linux-android21-clang" -O2 -std=c11 -Wall -Wextra -Wno-format-truncation -static             -o dist/kaios-bundle/arm64/mavis-kaiosd packaging/kaios/native/mavis_kaios_daemon.c -lm
+          "$TC/llvm-strip" --strip-unneeded dist/kaios-bundle/armv7/mavis-kaiosd dist/kaios-bundle/arm64/mavis-kaiosd
           ls -lh dist/kaios-bundle/armv7/mavis-kaiosd dist/kaios-bundle/arm64/mavis-kaiosd
 
       - name: Cross-compile tiny static Flite TTS (US English kal16, ~5 MB RAM)
         run: |
-          NDK="$ANDROID_HOME/ndk/27.2.12479018"
-          TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
           git clone --depth 1 https://github.com/festvox/flite.git /tmp/flite-src
           for pair in "armv7:armv7a-linux-androideabi21-clang:arm-linux-androideabi" "arm64:aarch64-linux-android21-clang:aarch64-linux-android"; do
             ARCH="${pair%%:*}"
@@ -113,16 +118,15 @@ jobs:
             cp -R /tmp/flite-src "/tmp/flite-$ARCH"
             (
               cd "/tmp/flite-$ARCH"
-              CC="$CCBIN" AR="$TC/llvm-ar" RANLIB="$TC/llvm-ranlib" CFLAGS="-O2 -fPIE" LDFLAGS="-static"                 ./configure --host="$HOST" --with-audio=none --with-vox=cmu_us_kal16 --disable-shared
+              CC="$CCBIN" AR="$TC/llvm-ar" RANLIB="$TC/llvm-ranlib" CFLAGS="-O2" LDFLAGS="-static"                 ./configure --host="$HOST" --with-audio=none --with-vox=cmu_us_kal16 --disable-shared
               make -j "$(nproc)"
               cp bin/flite "$GITHUB_WORKSPACE/dist/kaios-bundle/$ARCH/flite"
+              "$TC/llvm-strip" --strip-unneeded "$GITHUB_WORKSPACE/dist/kaios-bundle/$ARCH/flite" || true
             )
           done
 
       - name: Cross-compile stripped low-RAM static FFmpeg (concat+ppm+wav -> mp4/mpeg4+aac)
         run: |
-          NDK="$ANDROID_HOME/ndk/27.2.12479018"
-          TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
           git clone --depth 1 --branch n7.1 https://git.ffmpeg.org/ffmpeg.git /tmp/ffmpeg-src
           for pair in "armv7:armv7a-linux-androideabi21-clang:arm" "arm64:aarch64-linux-android21-clang:aarch64"; do
             ARCH="${pair%%:*}"
@@ -135,19 +139,22 @@ jobs:
               /tmp/ffmpeg-src/configure                 --target-os=android                 --arch="$FFARCH"                 --enable-cross-compile                 --cc="$CCBIN"                 --ar="$TC/llvm-ar"                 --ranlib="$TC/llvm-ranlib"                 --strip="$TC/llvm-strip"                 --extra-ldflags="-static"                 --enable-small                 --disable-shared --enable-static                 --disable-everything --disable-network --disable-doc --disable-programs                 --disable-avdevice --disable-postproc --disable-asm                 --enable-ffmpeg                 --enable-protocol=file                 --enable-demuxer=concat,image2,ppm_pipe,wav                 --enable-decoder=ppm,pcm_s16le                 --enable-filter=fps,format,scale,aresample,anull                 --enable-encoder=mpeg4,aac                 --enable-muxer=mp4
               make -j "$(nproc)" ffmpeg
               cp ffmpeg "$GITHUB_WORKSPACE/dist/kaios-bundle/$ARCH/ffmpeg"
+              "$TC/llvm-strip" --strip-unneeded "$GITHUB_WORKSPACE/dist/kaios-bundle/$ARCH/ffmpeg" || true
             )
           done
 
       - name: Cross-compile static llama-cli (--mmap single-thread for SmolLM2-135M / Qwen2.5-0.5B)
         run: |
-          NDK="$ANDROID_HOME/ndk/27.2.12479018"
           git clone --depth 1 https://github.com/ggml-org/llama.cpp.git /tmp/llama-kaios
           for pair in "armv7:armeabi-v7a" "arm64:arm64-v8a"; do
             ARCH="${pair%%:*}"
             ABI="${pair#*:}"
-            cmake -S /tmp/llama-kaios -B "/tmp/llama-$ARCH"               -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake"               -DANDROID_ABI="$ABI"               -DANDROID_PLATFORM=android-21               -DCMAKE_BUILD_TYPE=Release               -DBUILD_SHARED_LIBS=OFF               -DGGML_OPENMP=OFF               -DGGML_LLAMAFILE=OFF               -DLLAMA_BUILD_EXAMPLES=ON               -DLLAMA_BUILD_TESTS=OFF               -DLLAMA_BUILD_SERVER=OFF
+            cmake -S /tmp/llama-kaios -B "/tmp/llama-$ARCH"               -DCMAKE_TOOLCHAIN_FILE="$NDK_DIR/build/cmake/android.toolchain.cmake"               -DANDROID_ABI="$ABI"               -DANDROID_PLATFORM=android-21               -DANDROID_STL=c++_static               -DCMAKE_BUILD_TYPE=Release               -DBUILD_SHARED_LIBS=OFF               -DGGML_OPENMP=OFF               -DGGML_LLAMAFILE=OFF               -DLLAMA_CURL=OFF               -DLLAMA_BUILD_TOOLS=ON               -DLLAMA_BUILD_TESTS=OFF               -DLLAMA_BUILD_EXAMPLES=OFF               -DLLAMA_BUILD_SERVER=OFF
             cmake --build "/tmp/llama-$ARCH" --target llama-cli -j "$(nproc)"
-            cp "/tmp/llama-$ARCH/bin/llama-cli" "dist/kaios-bundle/$ARCH/llama-cli"
+            BIN_PATH="$(find "/tmp/llama-$ARCH" -type f -name 'llama-cli' | head -n 1)"
+            test -f "$BIN_PATH"
+            cp "$BIN_PATH" "dist/kaios-bundle/$ARCH/llama-cli"
+            "$TC/llvm-strip" --strip-unneeded "dist/kaios-bundle/$ARCH/llama-cli" || true
           done
 
       - name: Assemble KaiOS Standalone Bundle & App Zips
@@ -156,6 +163,7 @@ jobs:
           cp packaging/kaios/native/install-kaios-adb.sh dist/kaios-bundle/
           cp packaging/kaios/native/mavis-kaios-start.sh dist/kaios-bundle/
           cp packaging/kaios/INSTALL.txt dist/kaios-bundle/
+          ls -lh dist/kaios-bundle/armv7 dist/kaios-bundle/arm64
           tar -czf dist/mavis-kaios-standalone-bundle.tar.gz -C dist kaios-bundle
           sha256sum dist/mavis-kaios-standalone-bundle.tar.gz > dist/mavis-kaios-SHA256SUMS.txt
           ls -lh dist/mavis-kaios-standalone-bundle.tar.gz
