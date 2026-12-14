@@ -1,0 +1,36 @@
+{
+  "version": "0.3.1",
+  "name": "MAVIS",
+  "subtitle": "On-Device Video Studio",
+  "description": "Standalone on-device MAVIS Short video studio for KaiOS 2.5 and 3.x flip phones.",
+  "launch_path": "/index.html",
+  "type": "privileged",
+  "origin": "app://mavis.tomeygeneral.com",
+  "theme_color": "#c90823",
+  "cursor": false,
+  "icons": {
+    "56": "/icons/icon-56.png",
+    "112": "/icons/icon-112.png"
+  },
+  "developer": {
+    "name": "Tomey General Company, LLC",
+    "url": "https://github.com/TomeyGeneralCompany/MAVIS"
+  },
+  "permissions": {
+    "systemXHR": {
+      "description": "Communicate with the local on-device MAVIS engine on 127.0.0.1:8765."
+    },
+    "device-storage:sdcard": {
+      "access": "readwrite",
+      "description": "Store generated Short videos and compact AI models on microSD."
+    }
+  },
+  "default_locale": "en-US",
+  "locales": {
+    "en-US": {
+      "name": "MAVIS",
+      "subtitle": "On-Device Video Studio",
+      "description": "Standalone on-device MAVIS Short video studio for KaiOS 2.5 and 3.x flip phones."
+    }
+  }
+}

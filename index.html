@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+  <title>MAVIS Studio</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header id="topbar">
+    <span id="title">MAVIS</span>
+    <span id="conn-badge">STANDALONE</span>
+  </header>
+
+  <main id="viewport">
+    <!-- HOME SCREEN -->
+    <section id="screen-home" class="screen">
+      <div class="card">
+        <div class="label">Standalone Flip-Phone Studio</div>
+        <div id="home-stage" class="val">Ready (Zero-Cable Mode)</div>
+        <div id="home-ram" class="meta">Engine: KaiOS On-Device</div>
+        <div id="home-engines" class="meta">YouTube: Not connected</div>
+      </div>
+      <button type="button" class="nav-item primary" data-action="go-new">New Short (On-Device)</button>
+      <button type="button" class="nav-item" data-action="go-shorts">My Shorts &amp; Upload</button>
+      <button type="button" class="nav-item" data-action="go-youtube">YouTube Connect</button>
+      <button type="button" class="nav-item" data-action="go-sched">Daily Schedule</button>
+      <button type="button" class="nav-item" data-action="go-device">Device &amp; License</button>
+      <div id="home-msg" class="msg"></div>
+    </section>
+
+    <!-- NEW SHORT SCREEN -->
+    <section id="screen-new" class="screen hidden">
+      <label class="field-lbl" for="job-topic">Topic</label>
+      <input id="job-topic" class="nav-item field" type="text" value="Built For Flip Phones" placeholder="Enter Short topic">
+      <label class="field-lbl" for="job-script">Custom Script (optional)</label>
+      <textarea id="job-script" class="nav-item field" rows="3" placeholder="Leave blank for on-device writer"></textarea>
+      <button type="button" class="nav-item" data-action="cycle-profile" id="btn-profile">Quality: 240p Ultra (256MB RAM)</button>
+      <button type="button" class="nav-item primary" data-action="start-job">Produce On-Device</button>
+      <div id="new-msg" class="msg"></div>
+    </section>
+
+    <!-- JOB STATUS, PLAYER & DIRECT YOUTUBE UPLOAD -->
+    <section id="screen-job" class="screen hidden">
+      <div class="card">
+        <div class="label">On-Device Short</div>
+        <div id="job-stage" class="val">Ready</div>
+        <div id="job-metrics" class="meta">--</div>
+      </div>
+      <video id="short-player" class="player hidden" controls playsinline preload="metadata"></video>
+      <canvas id="render-canvas" class="hidden" width="180" height="240"></canvas>
+      <button type="button" class="nav-item primary hidden" id="btn-play" data-action="play-video">Play / Pause Short</button>
+      <button type="button" class="nav-item hidden" id="btn-privacy" data-action="cycle-privacy">Upload Privacy: Private</button>
+      <button type="button" class="nav-item primary hidden" id="btn-upload-yt" data-action="upload-youtube">Upload Direct to YouTube</button>
+      <div id="upload-msg" class="msg"></div>
+      <a id="btn-download-video" class="nav-item hidden" download="mavis-short.avi">Save Video (.avi)</a>
+      <a id="btn-download-wav" class="nav-item hidden" download="mavis-voice.wav">Save Audio (.wav)</a>
+      <div id="job-script-box" class="card hidden">
+        <div class="label">Script</div>
+        <pre id="job-script-text" class="log"></pre>
+      </div>
+      <button type="button" class="nav-item" data-action="refresh-job">Refresh Status</button>
+    </section>
+
+    <!-- YOUTUBE OAUTH DEVICE CODE & DIRECT UPLOAD SETTINGS -->
+    <section id="screen-youtube" class="screen hidden">
+      <div class="card">
+        <div class="label">YouTube Direct Upload</div>
+        <div id="yt-status" class="val">Not connected</div>
+        <div id="yt-device-box" class="meta hidden"></div>
+      </div>
+      <label class="field-lbl" for="yt-client-id">Google OAuth Client ID (TV / Limited Input)</label>
+      <input id="yt-client-id" class="nav-item field" type="text" placeholder="12345-xxxx.apps.googleusercontent.com">
+      <label class="field-lbl" for="yt-client-secret">Client Secret</label>
+      <input id="yt-client-secret" class="nav-item field" type="password" placeholder="GOCSPX-...">
+      <button type="button" class="nav-item primary" data-action="yt-start-device">Connect via Device Code</button>
+      <label class="field-lbl" for="yt-direct-token">Or Paste OAuth Access Token (Quick Test)</label>
+      <input id="yt-direct-token" class="nav-item field" type="text" placeholder="ya29....">
+      <button type="button" class="nav-item" data-action="yt-save-token">Save Direct Token</button>
+      <button type="button" class="nav-item" data-action="yt-disconnect">Disconnect YouTube</button>
+      <div id="yt-msg" class="msg"></div>
+    </section>
+
+    <!-- MY SHORTS LIST -->
+    <section id="screen-shorts" class="screen hidden">
+      <p class="hint">Shorts saved locally on this phone:</p>
+      <div id="shorts-list"></div>
+      <div id="shorts-msg" class="msg"></div>
+    </section>
+
+    <!-- SCHEDULE SCREEN -->
+    <section id="screen-sched" class="screen hidden">
+      <div class="card">
+        <div class="label">Videos Per Day</div>
+        <div id="sched-val" class="val">1 / day</div>
+      </div>
+      <button type="button" class="nav-item" data-action="sched-up">Increase (+1)</button>
+      <button type="button" class="nav-item" data-action="sched-down">Decrease (-1)</button>
+      <button type="button" class="nav-item primary" data-action="sched-save">Save Schedule</button>
+      <div id="sched-msg" class="msg"></div>
+    </section>
+
+    <!-- DEVICE, LICENSE & OPTIONAL NATIVE ACCELERATOR -->
+    <section id="screen-device" class="screen hidden">
+      <div class="card">
+        <div class="label">Hardware Device Code</div>
+        <div id="dev-code" class="val mono">--</div>
+        <div id="dev-lic" class="meta">License: --</div>
+      </div>
+      <label class="field-lbl" for="lic-input">Perpetual MAV1 Key</label>
+      <input id="lic-input" class="nav-item field" type="text" placeholder="MAV1-...">
+      <button type="button" class="nav-item primary" data-action="activate-lic">Activate This Phone</button>
+      <label class="field-lbl" for="host-url">Optional Native Accelerator URL</label>
+      <input id="host-url" class="nav-item field" type="url" value="http://127.0.0.1:8765">
+      <button type="button" class="nav-item" data-action="save-endpoint">Save Endpoint</button>
+      <button type="button" class="nav-item" data-action="reset-local">Reset to 127.0.0.1:8765</button>
+      <div id="dev-msg" class="msg"></div>
+    </section>
+  </main>
+
+  <footer id="softkeys">
+    <span id="sk-left">Refresh</span>
+    <span id="sk-center">SELECT</span>
+    <span id="sk-right">YouTube</span>
+  </footer>
+
+  <script src="avi_muxer.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
