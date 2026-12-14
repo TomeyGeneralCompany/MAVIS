@@ -9,23 +9,22 @@
 <body>
   <header id="topbar">
     <span id="title">MAVIS</span>
-    <span id="conn-badge">BOOTING</span>
+    <span id="conn-badge">ON-DEVICE</span>
   </header>
 
   <main id="viewport">
     <!-- HOME SCREEN -->
     <section id="screen-home" class="screen">
       <div class="card">
-        <div class="label">On-Device Engine</div>
-        <div id="home-stage" class="val">Checking 127.0.0.1:8765...</div>
-        <div id="home-ram" class="meta">RAM: -- / -- MB</div>
-        <div id="home-engines" class="meta">LLM: -- | TTS: -- | MP4: --</div>
+        <div class="label">Standalone Flip-Phone Studio</div>
+        <div id="home-stage" class="val">Ready (Zero-Cable Mode)</div>
+        <div id="home-ram" class="meta">Engine: Built-in KaiOS Standalone</div>
+        <div id="home-engines" class="meta">Script + Voice + 9:16 Video</div>
       </div>
       <button type="button" class="nav-item primary" data-action="go-new">New Short (On-Device)</button>
       <button type="button" class="nav-item" data-action="go-shorts">My Shorts &amp; Player</button>
       <button type="button" class="nav-item" data-action="go-sched">Daily Schedule</button>
-      <button type="button" class="nav-item" data-action="go-device">Device, License &amp; AI</button>
-      <button type="button" class="nav-item" data-action="go-preview">Canvas Storyboard Preview</button>
+      <button type="button" class="nav-item" data-action="go-device">Device, License &amp; Engine</button>
       <div id="home-msg" class="msg"></div>
     </section>
 
@@ -35,30 +34,33 @@
       <input id="job-topic" class="nav-item field" type="text" value="Built For Flip Phones" placeholder="Enter Short topic">
       <label class="field-lbl" for="job-script">Custom Script (optional)</label>
       <textarea id="job-script" class="nav-item field" rows="3" placeholder="Leave blank for on-device writer"></textarea>
-      <button type="button" class="nav-item" data-action="cycle-profile" id="btn-profile">Quality: 360p (512MB RAM)</button>
+      <button type="button" class="nav-item" data-action="cycle-profile" id="btn-profile">Quality: 240p Ultra (256MB RAM)</button>
       <button type="button" class="nav-item primary" data-action="start-job">Produce On-Device</button>
       <div id="new-msg" class="msg"></div>
     </section>
 
-    <!-- JOB STATUS & VIDEO PLAYER SCREEN -->
+    <!-- JOB STATUS & SHORT PLAYER SCREEN -->
     <section id="screen-job" class="screen hidden">
       <div class="card">
-        <div class="label">Sequential Pipeline</div>
-        <div id="job-stage" class="val">Idle</div>
-        <div id="job-metrics" class="meta">Peak RAM: -- | Time: --</div>
+        <div class="label">On-Device Short Player</div>
+        <div id="job-stage" class="val">Ready</div>
+        <div id="job-metrics" class="meta">--</div>
       </div>
       <video id="short-player" class="player hidden" controls playsinline preload="metadata"></video>
+      <canvas id="render-canvas" class="hidden" width="180" height="240"></canvas>
+      <button type="button" class="nav-item primary hidden" id="btn-play" data-action="play-video">Play / Pause Short</button>
+      <a id="btn-download-video" class="nav-item hidden" download="mavis-short.webm">Save Video File</a>
+      <a id="btn-download-wav" class="nav-item hidden" download="mavis-voice.wav">Save Audio WAV</a>
       <div id="job-script-box" class="card hidden">
         <div class="label">Script</div>
         <pre id="job-script-text" class="log"></pre>
       </div>
-      <button type="button" class="nav-item primary hidden" id="btn-play" data-action="play-video">Play / Pause Short</button>
       <button type="button" class="nav-item" data-action="refresh-job">Refresh Status</button>
     </section>
 
     <!-- MY SHORTS LIST -->
     <section id="screen-shorts" class="screen hidden">
-      <p class="hint">Rendered MP4s stored locally on phone:</p>
+      <p class="hint">Shorts saved locally on this phone:</p>
       <div id="shorts-list"></div>
       <div id="shorts-msg" class="msg"></div>
     </section>
@@ -75,7 +77,7 @@
       <div id="sched-msg" class="msg"></div>
     </section>
 
-    <!-- DEVICE, LICENSE & OPTIONAL LAN FALLBACK -->
+    <!-- DEVICE, LICENSE & OPTIONAL NATIVE ACCELERATOR -->
     <section id="screen-device" class="screen hidden">
       <div class="card">
         <div class="label">Hardware Device Code</div>
@@ -85,25 +87,18 @@
       <label class="field-lbl" for="lic-input">Perpetual MAV1 Key</label>
       <input id="lic-input" class="nav-item field" type="text" placeholder="MAV1-...">
       <button type="button" class="nav-item primary" data-action="activate-lic">Activate This Phone</button>
-      <label class="field-lbl" for="host-url">Engine Endpoint (default on-device)</label>
+      <label class="field-lbl" for="host-url">Optional Native Accelerator URL</label>
       <input id="host-url" class="nav-item field" type="url" value="http://127.0.0.1:8765">
       <button type="button" class="nav-item" data-action="save-endpoint">Save Endpoint</button>
-      <button type="button" class="nav-item" data-action="reset-local">Reset to On-Device 127.0.0.1</button>
+      <button type="button" class="nav-item" data-action="reset-local">Reset to 127.0.0.1:8765</button>
       <div id="dev-msg" class="msg"></div>
-    </section>
-
-    <!-- ZERO-ADB CANVAS STORYBOARD PREVIEW (WORKS EVEN BEFORE ADB DAEMON INSTALL) -->
-    <section id="screen-preview" class="screen hidden">
-      <canvas id="slide-canvas" width="180" height="220"></canvas>
-      <button type="button" class="nav-item primary" data-action="next-slide">Next Slide</button>
-      <p class="hint">Preview runs 100% in KaiOS browser. Install native engine via ADB for full MP4 export.</p>
     </section>
   </main>
 
   <footer id="softkeys">
     <span id="sk-left">Refresh</span>
     <span id="sk-center">SELECT</span>
-    <span id="sk-right">Back</span>
+    <span id="sk-right">Device</span>
   </footer>
 
   <script src="app.js"></script>
