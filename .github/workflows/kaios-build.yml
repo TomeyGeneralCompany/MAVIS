@@ -119,6 +119,7 @@ jobs:
             (
               cd "/tmp/flite-$ARCH"
               CC="$CCBIN" AR="$TC/llvm-ar" RANLIB="$TC/llvm-ranlib" CFLAGS="-O2" LDFLAGS="-static"                 ./configure --host="$HOST" --with-audio=none --with-vox=cmu_us_kal16 --disable-shared
+              sed -i 's/ tools//g; s/ doc//g' Makefile
               make -j "$(nproc)"
               cp bin/flite "$GITHUB_WORKSPACE/dist/kaios-bundle/$ARCH/flite"
               "$TC/llvm-strip" --strip-unneeded "$GITHUB_WORKSPACE/dist/kaios-bundle/$ARCH/flite" || true
