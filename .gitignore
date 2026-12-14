@@ -31,3 +31,4 @@ packaging/android/app/local.properties
 packaging/android/app/app/src/main/python/mavis_app/
 packaging/android/app/app/src/main/jniLibs/
 packaging/android/app/app/src/main/res/mipmap-*/
+packaging/kaios/native/mavis-kaiosd

@@ -1,47 +1,42 @@
+/* MAVIS Standalone On-Device KaiOS 2.5 & 3.x Client (strict ES5 for Gecko 48 compatibility) */
 (function () {
-  'use strict';
+  "use strict";
 
-  var STORAGE_URL = 'mavis_kaios_url';
-  var STORAGE_TOKEN = 'mavis_kaios_token';
-  var STORAGE_JOB = 'mavis_kaios_job';
+  var DEFAULT_ENDPOINT = "http://127.0.0.1:8765";
+  var PROFILES = [
+    { id: "240p", label: "Quality: 240p Ultra (256MB RAM)" },
+    { id: "360p", label: "Quality: 360p Standard (512MB RAM)" },
+    { id: "480p", label: "Quality: 480p Crisp (512MB+ RAM)" }
+  ];
+  var PREVIEW_SLIDES = [
+    "MAVIS runs natively on KaiOS 2.5 and 3.x flip phones.",
+    "Sequential 1-stage execution keeps peak RAM well below 256MB.",
+    "Stage 1: On-device llama.cpp (135M) or structured scripture draft.",
+    "Stage 2-4: Flite TTS + C keyframe slides + 1-thread MP4 encode.",
+    "Psalm 127:1 - Except the LORD build the house, they labour in vain."
+  ];
 
-  var currentScreen = 'home';
-  var focusIndex = 0;
-  var captionsOn = true;
-  var researchOn = false;
-  var dailyCount = 1;
-  var pollTimer = null;
+  var state = {
+    screen: "home",
+    focusIndex: 0,
+    endpoint: localStorage.getItem("mavis_endpoint") || DEFAULT_ENDPOINT,
+    profileIdx: 1,
+    videosPerDay: 1,
+    currentJob: null,
+    pollTimer: null,
+    previewIdx: 0
+  };
 
-  function $(id) {
-    return document.getElementById(id);
-  }
+  function $(id) { return document.getElementById(id); }
 
-  function getHostUrl() {
-    return (localStorage.getItem(STORAGE_URL) || '').replace(/\/+$/, '');
-  }
-
-  function getToken() {
-    return (localStorage.getItem(STORAGE_TOKEN) || '').trim();
-  }
-
-  function validUrl(url) {
-    return /^https?:\/\/[A-Za-z0-9.:\-_\[\]]+$/.test(url);
-  }
-
-  function setMsg(id, text, isOk) {
+  function setMsg(id, text, ok) {
     var el = $(id);
     if (!el) return;
-    el.textContent = text || '';
-    el.className = isOk ? 'msg ok' : 'msg';
+    el.textContent = text || "";
+    el.className = ok ? "msg ok" : "msg";
   }
 
-  function setBadge(online) {
-    var el = $('conn-badge');
-    el.textContent = online ? 'Paired' : 'Offline';
-    el.className = online ? 'ok' : '';
-  }
-
-  function createXhr() {
+  function makeXhr() {
     try {
       return new XMLHttpRequest({ mozSystem: true });
     } catch (e) {
@@ -49,309 +44,355 @@
     }
   }
 
-  function apiRequest(method, path, body, cb) {
-    var base = getHostUrl();
-    var token = getToken();
-    if (!validUrl(base) || !token) {
-      setBadge(false);
-      cb('Not paired. Open Pair Desktop Host first.', null);
-      return;
-    }
-    var xhr = createXhr();
-    xhr.open(method, base + path, true);
-    xhr.timeout = 12000;
-    xhr.setRequestHeader('X-Studio-Token', token);
-    if (body !== null && body !== undefined) {
-      xhr.setRequestHeader('Content-Type', 'application/json');
+  function apiRequest(method, path, payload, cb) {
+    var xhr = makeXhr();
+    var url = state.endpoint.replace(/\/+$/, "") + path;
+    xhr.open(method, url, true);
+    xhr.timeout = 8000;
+    if (payload !== null && payload !== undefined) {
+      xhr.setRequestHeader("Content-Type", "application/json");
     }
     xhr.onreadystatechange = function () {
       if (xhr.readyState !== 4) return;
       var parsed = null;
-      try {
-        parsed = xhr.responseText ? JSON.parse(xhr.responseText) : {};
-      } catch (err) {
-        parsed = null;
-      }
-      if (xhr.status >= 200 && xhr.status < 300 && parsed !== null) {
-        setBadge(true);
+      try { parsed = JSON.parse(xhr.responseText); } catch (e) { parsed = xhr.responseText; }
+      if (xhr.status >= 200 && xhr.status < 300) {
         cb(null, parsed);
       } else {
-        if (xhr.status === 0) setBadge(false);
-        var msg = (parsed && parsed.error) ? parsed.error : ('Request failed (' + xhr.status + ')');
-        cb(msg, parsed);
+        var msg = (parsed && parsed.error) ? parsed.error : ("HTTP " + xhr.status);
+        cb(new Error(msg), parsed);
       }
     };
-    xhr.ontimeout = function () {
-      setBadge(false);
-      cb('Connection timed out. Check Wi-Fi and desktop MAVIS.', null);
-    };
-    xhr.onerror = function () {
-      setBadge(false);
-      cb('Cannot reach MAVIS desktop. Check URL and Wi-Fi.', null);
-    };
-    xhr.send(body ? JSON.stringify(body) : null);
+    xhr.onerror = function () { cb(new Error("Engine offline at " + state.endpoint)); };
+    xhr.ontimeout = function () { cb(new Error("Engine timeout")); };
+    xhr.send(payload ? JSON.stringify(payload) : null);
   }
 
-  function getNavItems() {
-    var sec = $('screen-' + currentScreen);
+  function visibleNavItems() {
+    var sec = $("screen-" + state.screen);
     if (!sec) return [];
-    return sec.querySelectorAll('.nav-item');
+    var all = sec.querySelectorAll(".nav-item");
+    var list = [];
+    for (var i = 0; i < all.length; i++) {
+      if (all[i].className.indexOf("hidden") === -1) {
+        list.push(all[i]);
+      }
+    }
+    return list;
   }
 
   function applyFocus(idx) {
-    var items = getNavItems();
-    var i;
-    for (i = 0; i < items.length; i++) {
-      items[i].classList.remove('focused');
-    }
+    var items = visibleNavItems();
     if (!items.length) return;
     if (idx < 0) idx = items.length - 1;
     if (idx >= items.length) idx = 0;
-    focusIndex = idx;
-    var el = items[focusIndex];
-    el.classList.add('focused');
-    el.focus();
-    if (el.scrollIntoView) {
-      try { el.scrollIntoView(false); } catch (e) {}
+    state.focusIndex = idx;
+    for (var i = 0; i < items.length; i++) {
+      items[i].classList.remove("focused");
     }
-  }
-
-  function updateSoftkeys() {
-    if (currentScreen === 'home') {
-      $('sk-left').textContent = 'Refresh';
-      $('sk-center').textContent = 'OPEN';
-      $('sk-right').textContent = 'Pair';
-    } else {
-      $('sk-left').textContent = 'Back';
-      $('sk-center').textContent = 'SELECT';
-      $('sk-right').textContent = 'Home';
-    }
+    var target = items[idx];
+    target.classList.add("focused");
+    try { target.focus(); } catch (e) {}
+    try { target.scrollIntoView(false); } catch (e) {}
   }
 
   function showScreen(name) {
-    var screens = document.querySelectorAll('.screen');
-    var i;
-    for (i = 0; i < screens.length; i++) {
-      screens[i].classList.add('hidden');
+    if (state.pollTimer) {
+      clearInterval(state.pollTimer);
+      state.pollTimer = null;
     }
-    currentScreen = name;
-    var active = $('screen-' + name);
-    if (active) active.classList.remove('hidden');
-    $('header-title').textContent = name === 'home' ? 'MAVIS' : ('MAVIS · ' + name.toUpperCase());
-    updateSoftkeys();
+    var screens = document.querySelectorAll(".screen");
+    for (var i = 0; i < screens.length; i++) {
+      screens[i].classList.add("hidden");
+    }
+    var target = $("screen-" + name);
+    if (target) target.classList.remove("hidden");
+    state.screen = name;
+    state.focusIndex = 0;
+    $("sk-left").textContent = (name === "home") ? "Refresh" : "Home";
+    $("sk-right").textContent = (name === "home") ? "Device" : "Back";
     applyFocus(0);
-    if (pollTimer) {
-      clearInterval(pollTimer);
-      pollTimer = null;
-    }
-    if (name === 'home') {
-      refreshHome();
-    } else if (name === 'job') {
-      refreshJob();
-      pollTimer = setInterval(refreshJob, 4000);
-    } else if (name === 'pair') {
-      $('host-url').value = getHostUrl() || 'http://192.168.1.';
-      $('host-token').value = getToken();
-    } else if (name === 'schedule') {
-      $('sched-val').textContent = dailyCount + ' / day';
-    }
+
+    if (name === "home") refreshHome();
+    else if (name === "shorts") refreshShorts();
+    else if (name === "device") refreshDevice();
+    else if (name === "preview") drawPreviewSlide();
+    else if (name === "job" && state.currentJob) startJobPolling(state.currentJob);
   }
 
   function refreshHome() {
-    if (!getHostUrl() || !getToken()) {
-      $('home-license').textContent = 'Not paired';
-      $('home-active').textContent = 'Open Pair Desktop Host';
-      $('home-schedule').textContent = '--';
-      setBadge(false);
-      return;
-    }
-    setMsg('home-msg', 'Syncing...', true);
-    apiRequest('GET', '/license', null, function (err, lic) {
-      if (err) {
-        $('home-license').textContent = 'Locked / Unreachable';
-        setMsg('home-msg', err, false);
+    var badge = $("conn-badge");
+    apiRequest("GET", "/health", null, function (err, data) {
+      if (err || !data) {
+        badge.textContent = "OFFLINE";
+        badge.className = "";
+        $("home-stage").textContent = "Native daemon not running";
+        $("home-ram").textContent = "Push mavis-kaiosd via ADB or use Preview";
+        $("home-engines").textContent = "Endpoint: " + state.endpoint;
         return;
       }
-      $('home-license').textContent = (lic.license_type || 'perpetual') + ' (' + (lic.license_id || 'ok').slice(0, 8) + ')';
-      apiRequest('GET', '/overview', null, function (oErr, ov) {
-        if (oErr) {
-          setMsg('home-msg', oErr, false);
-          return;
+      badge.textContent = "ON-DEVICE";
+      badge.className = "ok";
+      $("home-ram").textContent = "RAM Free: " + data.ram_available_mb + " / " + data.ram_total_mb + " MB (Daemon " + Math.round(data.daemon_rss_kb / 1024) + " MB)";
+      var eng = data.engines || {};
+      $("home-engines").textContent =
+        "LLM: " + (eng.llama_cli ? "GGUF" : "LowRAM") +
+        " | TTS: " + (eng.flite ? "Flite" : (eng.espeak ? "eSpeak" : "PCM")) +
+        " | MP4: " + (eng.ffmpeg ? "OK" : "Missing");
+
+      apiRequest("GET", "/overview", null, function (oErr, ov) {
+        if (!oErr && ov) {
+          state.videosPerDay = ov.videos_per_day || 1;
+          $("sched-val").textContent = state.videosPerDay + " / day";
+          if (ov.active && ov.active.job) {
+            state.currentJob = ov.active.job;
+            $("home-stage").textContent = ov.active.stage.toUpperCase() + ": " + (ov.active.topic || ov.active.job);
+          } else {
+            $("home-stage").textContent = "Ready (" + (ov.shorts ? ov.shorts.length : 0) + " shorts saved)";
+          }
         }
-        dailyCount = ov.videos_per_day || 1;
-        $('home-schedule').textContent = dailyCount + ' video' + (dailyCount === 1 ? '' : 's') + '/day · ' + (ov.timezone || '');
-        if (ov.active && ov.active.stage) {
-          $('home-active').textContent = ov.active.stage + (ov.active.title ? ' · ' + ov.active.title : '');
-        } else {
-          $('home-active').textContent = 'Idle';
-        }
-        setMsg('home-msg', 'Connected to licensed workstation.', true);
       });
     });
   }
 
-  function refreshJob() {
-    var job = localStorage.getItem(STORAGE_JOB) || '';
-    $('job-id').textContent = job || 'None';
-    if (!job) {
-      $('job-stage').textContent = 'No recent job';
-      $('job-log').textContent = '';
-      return;
-    }
-    apiRequest('GET', '/status/' + job, null, function (err, st) {
-      if (err) {
-        setMsg('job-msg', err, false);
+  function startProduction() {
+    var topic = ($("job-topic").value || "").trim() || "MAVIS Flip Phone Short";
+    var script = ($("job-script").value || "").trim();
+    var prof = PROFILES[state.profileIdx].id;
+    setMsg("new-msg", "Starting sequential on-device render...", true);
+    apiRequest("POST", "/jobs", { topic: topic, script: script, profile: prof }, function (err, res) {
+      if (err || !res || !res.job) {
+        setMsg("new-msg", err ? err.message : "Failed to start job", false);
         return;
       }
-      $('job-stage').textContent = (st.stage || 'Working') + (st.ready ? ' (Ready!)' : (st.running ? ' (Running)' : ' (Stopped)'));
-      $('job-log').textContent = (st.log || '').slice(-800);
-      setMsg('job-msg', st.ready ? 'Video complete on desktop.' : '', true);
+      state.currentJob = res.job;
+      setMsg("new-msg", "", true);
+      showScreen("job");
     });
+  }
+
+  function pollJobOnce(jobId) {
+    apiRequest("GET", "/status/" + encodeURIComponent(jobId), null, function (err, st) {
+      if (err || !st) {
+        $("job-stage").textContent = "Error: " + (err ? err.message : "unknown");
+        return;
+      }
+      $("job-stage").textContent = (st.stage || "").toUpperCase() + " — " + (st.message || "");
+      var rssMb = st.peak_rss_kb ? (Math.round(st.peak_rss_kb / 102.4) / 10) + " MB" : "--";
+      var sec = st.elapsed_ms ? (Math.round(st.elapsed_ms / 100) / 10) + "s" : "--";
+      $("job-metrics").textContent = st.width + "x" + st.height + " | Peak RAM: " + rssMb + " | Time: " + sec;
+
+      var player = $("short-player");
+      var playBtn = $("btn-play");
+      if (st.ready) {
+        if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null; }
+        var videoUrl = state.endpoint.replace(/\/+$/, "") + "/video/" + encodeURIComponent(jobId);
+        if (player.getAttribute("data-job") !== jobId) {
+          player.setAttribute("data-job", jobId);
+          player.src = videoUrl;
+        }
+        player.classList.remove("hidden");
+        playBtn.classList.remove("hidden");
+        loadScriptText(jobId);
+        applyFocus(0);
+      } else if (st.failed) {
+        if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null; }
+      } else {
+        player.classList.add("hidden");
+        playBtn.classList.add("hidden");
+      }
+    });
+  }
+
+  function loadScriptText(jobId) {
+    var xhr = makeXhr();
+    xhr.open("GET", state.endpoint.replace(/\/+$/, "") + "/script/" + encodeURIComponent(jobId), true);
+    xhr.onreadystatechange = function () {
+      if (xhr.readyState === 4 && xhr.status === 200) {
+        $("job-script-text").textContent = xhr.responseText;
+        $("job-script-box").classList.remove("hidden");
+      }
+    };
+    xhr.send(null);
+  }
+
+  function startJobPolling(jobId) {
+    pollJobOnce(jobId);
+    state.pollTimer = setInterval(function () { pollJobOnce(jobId); }, 1000);
+  }
+
+  function refreshShorts() {
+    var box = $("shorts-list");
+    box.innerHTML = "";
+    setMsg("shorts-msg", "Loading local shorts...", true);
+    apiRequest("GET", "/overview", null, function (err, ov) {
+      if (err || !ov) {
+        setMsg("shorts-msg", err ? err.message : "Unable to load shorts", false);
+        return;
+      }
+      var list = ov.shorts || [];
+      if (!list.length) {
+        setMsg("shorts-msg", "No Shorts rendered yet. Go to New Short!", false);
+        return;
+      }
+      setMsg("shorts-msg", "", true);
+      for (var i = 0; i < list.length; i++) {
+        (function (item) {
+          var btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "nav-item";
+          btn.textContent = item.job + " (" + Math.max(1, Math.round(item.bytes / 1024)) + " KB)";
+          btn.onclick = function () {
+            state.currentJob = item.job;
+            showScreen("job");
+          };
+          box.appendChild(btn);
+        })(list[i]);
+      }
+      applyFocus(0);
+    });
+  }
+
+  function refreshDevice() {
+    $("host-url").value = state.endpoint;
+    apiRequest("GET", "/license", null, function (err, lic) {
+      if (err || !lic) {
+        $("dev-code").textContent = "Daemon offline";
+        $("dev-lic").textContent = "License: unavailable";
+        return;
+      }
+      $("dev-code").textContent = lic.device_code || "--";
+      $("dev-lic").textContent = "License: " + (lic.active ? "ACTIVE (Perpetual)" : "Activation required");
+    });
+  }
+
+  function drawPreviewSlide() {
+    var c = $("slide-canvas");
+    if (!c || !c.getContext) return;
+    var ctx = c.getContext("2d");
+    var w = c.width, h = c.height;
+    ctx.fillStyle = "#c90823";
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = "#910519";
+    ctx.fillRect(0, 0, w, 28);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 12px sans-serif";
+    ctx.fillText("MAVIS FLIP-PHONE STUDIO", 10, 18);
+
+    ctx.fillStyle = "#01cac4";
+    ctx.fillRect(10, 38, w - 20, 146);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 12px sans-serif";
+    var words = PREVIEW_SLIDES[state.previewIdx].split(" ");
+    var line = "";
+    var y = 62;
+    for (var i = 0; i < words.length; i++) {
+      var test = line + (line ? " " : "") + words[i];
+      if (ctx.measureText(test).width > w - 36 && line) {
+        ctx.fillText(line, 18, y);
+        line = words[i];
+        y += 18;
+      } else {
+        line = test;
+      }
+    }
+    if (line) ctx.fillText(line, 18, y);
+
+    ctx.fillStyle = "#780414";
+    ctx.fillRect(10, h - 18, w - 20, 8);
+    ctx.fillStyle = "#01cac4";
+    ctx.fillRect(10, h - 18, Math.round((w - 20) * (state.previewIdx + 1) / PREVIEW_SLIDES.length), 8);
   }
 
   function handleAction(action) {
-    if (action === 'go-new') {
-      showScreen('new');
-    } else if (action === 'go-schedule') {
-      showScreen('schedule');
-    } else if (action === 'go-job') {
-      showScreen('job');
-    } else if (action === 'go-pair') {
-      showScreen('pair');
-    } else if (action === 'toggle-captions') {
-      captionsOn = !captionsOn;
-      $('opt-captions').textContent = 'Captions: ' + (captionsOn ? 'ON' : 'OFF');
-    } else if (action === 'toggle-research') {
-      researchOn = !researchOn;
-      $('opt-research').textContent = 'Web Research: ' + (researchOn ? 'ON' : 'OFF');
-    } else if (action === 'start-job') {
-      var title = $('vid-title').value.trim();
-      var script = $('vid-script').value.trim();
-      if (!title) {
-        setMsg('new-msg', 'Enter a title or topic first.', false);
-        return;
-      }
-      setMsg('new-msg', 'Starting on desktop...', true);
-      apiRequest('POST', '/jobs', {
-        title: title,
-        script: script,
-        captions: captionsOn ? 'on' : '',
-        research: researchOn ? 'on' : '',
-        volume: '0.1'
-      }, function (err, data) {
-        if (err) {
-          setMsg('new-msg', err, false);
-          return;
-        }
-        localStorage.setItem(STORAGE_JOB, data.job);
-        $('vid-title').value = '';
-        $('vid-script').value = '';
-        showScreen('job');
+    if (action === "go-new") showScreen("new");
+    else if (action === "go-shorts") showScreen("shorts");
+    else if (action === "go-sched") showScreen("sched");
+    else if (action === "go-device") showScreen("device");
+    else if (action === "go-preview") showScreen("preview");
+    else if (action === "cycle-profile") {
+      state.profileIdx = (state.profileIdx + 1) % PROFILES.length;
+      $("btn-profile").textContent = PROFILES[state.profileIdx].label;
+    }
+    else if (action === "start-job") startProduction();
+    else if (action === "refresh-job" && state.currentJob) pollJobOnce(state.currentJob);
+    else if (action === "play-video") {
+      var p = $("short-player");
+      if (p.paused) p.play(); else p.pause();
+    }
+    else if (action === "sched-up") {
+      state.videosPerDay = Math.min(5, state.videosPerDay + 1);
+      $("sched-val").textContent = state.videosPerDay + " / day";
+    }
+    else if (action === "sched-down") {
+      state.videosPerDay = Math.max(1, state.videosPerDay - 1);
+      $("sched-val").textContent = state.videosPerDay + " / day";
+    }
+    else if (action === "sched-save") {
+      apiRequest("POST", "/schedule", { videos_per_day: state.videosPerDay }, function (err) {
+        setMsg("sched-msg", err ? err.message : "Saved " + state.videosPerDay + " / day", !err);
       });
-    } else if (action === 'refresh-job') {
-      refreshJob();
-    } else if (action === 'resume-job') {
-      var job = localStorage.getItem(STORAGE_JOB) || '';
-      if (!job) {
-        setMsg('job-msg', 'No job to resume.', false);
-        return;
-      }
-      apiRequest('POST', '/jobs', { resume: job }, function (err) {
-        if (err) {
-          setMsg('job-msg', err, false);
-        } else {
-          setMsg('job-msg', 'Job resumed.', true);
-          refreshJob();
-        }
+    }
+    else if (action === "activate-lic") {
+      var key = ($("lic-input").value || "").trim();
+      apiRequest("POST", "/activation", { license: key }, function (err) {
+        setMsg("dev-msg", err ? err.message : "Activated permanently on this phone!", !err);
+        if (!err) refreshDevice();
       });
-    } else if (action === 'sched-up') {
-      if (dailyCount < 5) dailyCount += 1;
-      $('sched-val').textContent = dailyCount + ' / day';
-    } else if (action === 'sched-down') {
-      if (dailyCount > 1) dailyCount -= 1;
-      $('sched-val').textContent = dailyCount + ' / day';
-    } else if (action === 'sched-save') {
-      setMsg('sched-msg', 'Saving...', true);
-      apiRequest('POST', '/schedule', { videos_per_day: dailyCount }, function (err, res) {
-        if (err) {
-          setMsg('sched-msg', err, false);
-        } else {
-          dailyCount = res.videos_per_day || dailyCount;
-          $('sched-val').textContent = dailyCount + ' / day';
-          setMsg('sched-msg', 'Saved: ' + dailyCount + '/day.', true);
-        }
-      });
-    } else if (action === 'save-pair') {
-      var url = $('host-url').value.trim().replace(/\/+$/, '');
-      var tok = $('host-token').value.trim();
-      if (!validUrl(url)) {
-        setMsg('pair-msg', 'Enter a valid http://LAN-IP:8765 URL.', false);
-        return;
-      }
-      if (tok.length < 16) {
-        setMsg('pair-msg', 'Enter the pairing token shown on your PC.', false);
-        return;
-      }
-      localStorage.setItem(STORAGE_URL, url);
-      localStorage.setItem(STORAGE_TOKEN, tok);
-      setMsg('pair-msg', 'Testing connection...', true);
-      apiRequest('GET', '/license', null, function (err) {
-        if (err) {
-          setMsg('pair-msg', err, false);
-        } else {
-          setMsg('pair-msg', 'Paired successfully!', true);
-          showScreen('home');
-        }
-      });
+    }
+    else if (action === "save-endpoint") {
+      var val = ($("host-url").value || "").trim() || DEFAULT_ENDPOINT;
+      state.endpoint = val;
+      localStorage.setItem("mavis_endpoint", val);
+      setMsg("dev-msg", "Saved endpoint: " + val, true);
+      refreshDevice();
+    }
+    else if (action === "reset-local") {
+      state.endpoint = DEFAULT_ENDPOINT;
+      localStorage.setItem("mavis_endpoint", DEFAULT_ENDPOINT);
+      $("host-url").value = DEFAULT_ENDPOINT;
+      setMsg("dev-msg", "Reset to On-Device 127.0.0.1:8765", true);
+      refreshDevice();
+    }
+    else if (action === "next-slide") {
+      state.previewIdx = (state.previewIdx + 1) % PREVIEW_SLIDES.length;
+      drawPreviewSlide();
     }
   }
 
-  document.addEventListener('click', function (ev) {
-    var target = ev.target;
-    if (target && target.getAttribute && target.getAttribute('data-action')) {
-      handleAction(target.getAttribute('data-action'));
+  document.addEventListener("click", function (ev) {
+    var act = ev.target && ev.target.getAttribute && ev.target.getAttribute("data-action");
+    if (act) handleAction(act);
+  });
+
+  document.addEventListener("keydown", function (ev) {
+    var active = document.activeElement;
+    var isInput = active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA");
+    if (ev.key === "ArrowDown") {
+      ev.preventDefault();
+      applyFocus(state.focusIndex + 1);
+    } else if (ev.key === "ArrowUp") {
+      ev.preventDefault();
+      applyFocus(state.focusIndex - 1);
+    } else if (ev.key === "Enter" && !isInput) {
+      ev.preventDefault();
+      var items = visibleNavItems();
+      var cur = items[state.focusIndex];
+      if (cur) {
+        var act = cur.getAttribute("data-action");
+        if (act) handleAction(act);
+        else if (cur.click) cur.click();
+      }
+    } else if (ev.key === "SoftLeft" || ev.key === "F1") {
+      ev.preventDefault();
+      if (state.screen === "home") refreshHome();
+      else showScreen("home");
+    } else if (ev.key === "SoftRight" || ev.key === "F2" || (ev.key === "Backspace" && !isInput)) {
+      ev.preventDefault();
+      if (state.screen === "home") showScreen("device");
+      else showScreen("home");
     }
   });
 
-  document.addEventListener('keydown', function (ev) {
-    var key = ev.key;
-    var tag = document.activeElement ? document.activeElement.tagName : '';
-    var inText = (tag === 'INPUT' || tag === 'TEXTAREA');
-
-    if (key === 'ArrowDown') {
-      ev.preventDefault();
-      applyFocus(focusIndex + 1);
-    } else if (key === 'ArrowUp') {
-      ev.preventDefault();
-      applyFocus(focusIndex - 1);
-    } else if (key === 'Enter') {
-      var items = getNavItems();
-      var el = items[focusIndex];
-      if (el && el.getAttribute('data-action')) {
-        ev.preventDefault();
-        handleAction(el.getAttribute('data-action'));
-      }
-    } else if (key === 'SoftLeft' || key === 'F1') {
-      ev.preventDefault();
-      if (currentScreen === 'home') {
-        refreshHome();
-      } else {
-        showScreen('home');
-      }
-    } else if (key === 'SoftRight' || key === 'F2') {
-      ev.preventDefault();
-      if (currentScreen === 'home') {
-        showScreen('pair');
-      } else {
-        showScreen('home');
-      }
-    } else if (key === 'Backspace' && !inText && currentScreen !== 'home') {
-      ev.preventDefault();
-      showScreen('home');
-    }
-  });
-
-  window.addEventListener('load', function () {
-    showScreen(getHostUrl() && getToken() ? 'home' : 'pair');
-  });
+  showScreen("home");
 })();

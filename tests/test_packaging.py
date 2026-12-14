@@ -103,6 +103,11 @@ class PackagingTests(unittest.TestCase):
         self.assertTrue((ROOT / ".github/workflows/macos-installer.yml").is_file())
         self.assertTrue((ROOT / ".github/workflows/windows-installer.yml").is_file())
         self.assertTrue((ROOT / ".github/workflows/android-apk.yml").is_file())
+        self.assertTrue((ROOT / ".github/workflows/kaios-build.yml").is_file())
+        self.assertTrue((ROOT / "packaging/kaios/native/mavis_kaios_daemon.c").is_file())
+        self.assertTrue((ROOT / "packaging/kaios/native/Makefile").is_file())
+        self.assertTrue((ROOT / "packaging/kaios/native/install-kaios-adb.sh").is_file())
+        self.assertTrue((ROOT / "packaging/kaios/native/mavis-kaios-start.sh").is_file())
 
 
     def test_kaios_packages_build_cleanly(self):

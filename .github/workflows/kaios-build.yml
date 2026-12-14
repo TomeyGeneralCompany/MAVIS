@@ -1,0 +1,170 @@
+name: Build MAVIS KaiOS Standalone (ARMv7 & ARM64)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'packaging/kaios/**'
+      - 'packaging/icon.png'
+      - '.github/workflows/kaios-build.yml'
+  pull_request:
+    paths:
+      - 'packaging/kaios/**'
+      - '.github/workflows/kaios-build.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  test-daemon-and-packages:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install build & verify tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc make ffmpeg flite
+          python3 -m pip install Pillow
+      - name: Compile mavis-kaiosd natively and run end-to-end MP4 + RSS benchmark
+        run: |
+          make -C packaging/kaios/native clean all
+          python3 - <<'PY'
+          import json, subprocess, tempfile, time, urllib.request
+          from pathlib import Path
+          with tempfile.TemporaryDirectory() as tmp:
+              proc = subprocess.Popen(
+                  ["packaging/kaios/native/mavis-kaiosd", "--port", "0", "--data-dir", tmp, "--demo-mode"],
+                  stdout=subprocess.PIPE, text=True
+              )
+              try:
+                  url = proc.stdout.readline().strip()
+                  req = urllib.request.Request(
+                      f"{url}/jobs",
+                      data=json.dumps({"topic": "CI Flip Phone Verification", "profile": "360p"}).encode(),
+                      headers={"Content-Type": "application/json"},
+                      method="POST",
+                  )
+                  job_id = json.loads(urllib.request.urlopen(req, timeout=5).read().decode())["job"]
+                  st = None
+                  for _ in range(180):
+                      st = json.loads(urllib.request.urlopen(f"{url}/status/{job_id}", timeout=5).read().decode())
+                      if st["ready"] or st["failed"]:
+                          break
+                      time.sleep(0.2)
+                  print("CI BENCHMARK STATUS:", json.dumps(st, indent=2))
+                  assert st and st["ready"], st
+                  assert st["engines"]["voice"] == "flite-native", st
+                  assert st["peak_rss_kb"] < 180 * 1024, f"Peak RSS exceeded 180 MB: {st['peak_rss_kb']}"
+                  mp4 = Path(tmp) / "jobs" / job_id / "short.mp4"
+                  out = subprocess.check_output(["ffprobe", "-v", "error", "-show_streams", "-of", "json", str(mp4)], text=True)
+                  streams = json.loads(out)["streams"]
+                  assert any(s["codec_type"] == "video" for s in streams)
+                  assert any(s["codec_type"] == "audio" for s in streams)
+              finally:
+                  proc.terminate()
+                  proc.wait(timeout=5)
+          PY
+          make -C packaging/kaios/native clean
+      - name: Build KaiOS 2.5 and 3.x app packages
+        run: python3 packaging/kaios/build_kaios.py --out-dir dist
+
+  cross-compile-kaios-arm:
+    runs-on: ubuntu-24.04
+    needs: test-daemon-and-packages
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install build tools & Pillow
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build autoconf automake pkg-config yasm nasm curl
+          python3 -m pip install Pillow
+      - name: Set up Android NDK 27 (Bionic ABI matches KaiOS 2.5 & 3.x Gonk)
+        uses: android-actions/setup-android@v3
+      - name: Install NDK 27
+        run: sdkmanager "ndk;27.2.12479018"
+
+      - name: Cross-compile mavis-kaiosd for ARMv7 (KaiOS 2.5) and ARM64 (KaiOS 3.x)
+        run: |
+          NDK="$ANDROID_HOME/ndk/27.2.12479018"
+          TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          mkdir -p dist/kaios-bundle/armv7 dist/kaios-bundle/arm64
+          "$TC/armv7a-linux-androideabi21-clang" -O2 -std=c11 -Wall -Wextra -Wno-format-truncation -static             -o dist/kaios-bundle/armv7/mavis-kaiosd packaging/kaios/native/mavis_kaios_daemon.c -lm
+          "$TC/aarch64-linux-android21-clang" -O2 -std=c11 -Wall -Wextra -Wno-format-truncation -static             -o dist/kaios-bundle/arm64/mavis-kaiosd packaging/kaios/native/mavis_kaios_daemon.c -lm
+          ls -lh dist/kaios-bundle/armv7/mavis-kaiosd dist/kaios-bundle/arm64/mavis-kaiosd
+
+      - name: Cross-compile tiny static Flite TTS (US English kal16, ~5 MB RAM)
+        run: |
+          NDK="$ANDROID_HOME/ndk/27.2.12479018"
+          TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          git clone --depth 1 https://github.com/festvox/flite.git /tmp/flite-src
+          for pair in "armv7:armv7a-linux-androideabi21-clang:arm-linux-androideabi" "arm64:aarch64-linux-android21-clang:aarch64-linux-android"; do
+            ARCH="${pair%%:*}"
+            REST="${pair#*:}"
+            CCBIN="$TC/${REST%%:*}"
+            HOST="${REST#*:}"
+            rm -rf "/tmp/flite-$ARCH"
+            cp -R /tmp/flite-src "/tmp/flite-$ARCH"
+            (
+              cd "/tmp/flite-$ARCH"
+              CC="$CCBIN" AR="$TC/llvm-ar" RANLIB="$TC/llvm-ranlib" CFLAGS="-O2 -fPIE" LDFLAGS="-static"                 ./configure --host="$HOST" --with-audio=none --with-vox=cmu_us_kal16 --disable-shared
+              make -j "$(nproc)"
+              cp bin/flite "$GITHUB_WORKSPACE/dist/kaios-bundle/$ARCH/flite"
+            )
+          done
+
+      - name: Cross-compile stripped low-RAM static FFmpeg (concat+ppm+wav -> mp4/mpeg4+aac)
+        run: |
+          NDK="$ANDROID_HOME/ndk/27.2.12479018"
+          TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          git clone --depth 1 --branch n7.1 https://git.ffmpeg.org/ffmpeg.git /tmp/ffmpeg-src
+          for pair in "armv7:armv7a-linux-androideabi21-clang:arm" "arm64:aarch64-linux-android21-clang:aarch64"; do
+            ARCH="${pair%%:*}"
+            REST="${pair#*:}"
+            CCBIN="$TC/${REST%%:*}"
+            FFARCH="${REST#*:}"
+            mkdir -p "/tmp/ffmpeg-$ARCH"
+            (
+              cd "/tmp/ffmpeg-$ARCH"
+              /tmp/ffmpeg-src/configure                 --target-os=android                 --arch="$FFARCH"                 --enable-cross-compile                 --cc="$CCBIN"                 --ar="$TC/llvm-ar"                 --ranlib="$TC/llvm-ranlib"                 --strip="$TC/llvm-strip"                 --extra-ldflags="-static"                 --enable-small                 --disable-shared --enable-static                 --disable-everything --disable-network --disable-doc --disable-programs                 --disable-avdevice --disable-postproc --disable-asm                 --enable-ffmpeg                 --enable-protocol=file                 --enable-demuxer=concat,image2,ppm_pipe,wav                 --enable-decoder=ppm,pcm_s16le                 --enable-filter=fps,format,scale,aresample,anull                 --enable-encoder=mpeg4,aac                 --enable-muxer=mp4
+              make -j "$(nproc)" ffmpeg
+              cp ffmpeg "$GITHUB_WORKSPACE/dist/kaios-bundle/$ARCH/ffmpeg"
+            )
+          done
+
+      - name: Cross-compile static llama-cli (--mmap single-thread for SmolLM2-135M / Qwen2.5-0.5B)
+        run: |
+          NDK="$ANDROID_HOME/ndk/27.2.12479018"
+          git clone --depth 1 https://github.com/ggml-org/llama.cpp.git /tmp/llama-kaios
+          for pair in "armv7:armeabi-v7a" "arm64:arm64-v8a"; do
+            ARCH="${pair%%:*}"
+            ABI="${pair#*:}"
+            cmake -S /tmp/llama-kaios -B "/tmp/llama-$ARCH"               -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake"               -DANDROID_ABI="$ABI"               -DANDROID_PLATFORM=android-21               -DCMAKE_BUILD_TYPE=Release               -DBUILD_SHARED_LIBS=OFF               -DGGML_OPENMP=OFF               -DGGML_LLAMAFILE=OFF               -DLLAMA_BUILD_EXAMPLES=ON               -DLLAMA_BUILD_TESTS=OFF               -DLLAMA_BUILD_SERVER=OFF
+            cmake --build "/tmp/llama-$ARCH" --target llama-cli -j "$(nproc)"
+            cp "/tmp/llama-$ARCH/bin/llama-cli" "dist/kaios-bundle/$ARCH/llama-cli"
+          done
+
+      - name: Assemble KaiOS Standalone Bundle & App Zips
+        run: |
+          python3 packaging/kaios/build_kaios.py --out-dir dist/kaios-bundle
+          cp packaging/kaios/native/install-kaios-adb.sh dist/kaios-bundle/
+          cp packaging/kaios/native/mavis-kaios-start.sh dist/kaios-bundle/
+          cp packaging/kaios/INSTALL.txt dist/kaios-bundle/
+          tar -czf dist/mavis-kaios-standalone-bundle.tar.gz -C dist kaios-bundle
+          sha256sum dist/mavis-kaios-standalone-bundle.tar.gz > dist/mavis-kaios-SHA256SUMS.txt
+          ls -lh dist/mavis-kaios-standalone-bundle.tar.gz
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MAVIS-KaiOS-Standalone-Bundle
+          path: |
+            dist/mavis-kaios-standalone-bundle.tar.gz
+            dist/mavis-kaios-SHA256SUMS.txt
+            dist/kaios-bundle/mavis-kaios-2.5.zip
+            dist/kaios-bundle/mavis-kaios-3.zip

@@ -1,7 +1,7 @@
 {
   "name": "MAVIS",
   "short_name": "MAVIS",
-  "description": "Control your hardware-licensed MAVIS desktop studio from KaiOS over local Wi-Fi.",
+  "description": "Standalone on-device MAVIS Short video studio for KaiOS 2.5 and 3.x flip phones.",
   "start_url": "/index.html",
   "display": "standalone",
   "theme_color": "#c90823",
@@ -15,7 +15,7 @@
     },
     "permissions": {
       "systemXHR": {
-        "description": "Connect to your paired MAVIS workstation over local Wi-Fi."
+        "description": "Communicate with the local on-device MAVIS engine on 127.0.0.1:8765."
       }
     }
   },

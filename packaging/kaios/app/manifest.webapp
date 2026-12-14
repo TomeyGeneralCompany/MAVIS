@@ -1,8 +1,8 @@
 {
   "version": "0.3.1",
   "name": "MAVIS",
-  "subtitle": "Tomey General Studio Remote",
-  "description": "Control your hardware-licensed MAVIS desktop studio from KaiOS over local Wi-Fi.",
+  "subtitle": "On-Device Video Studio",
+  "description": "Standalone on-device MAVIS Short video studio for KaiOS 2.5 and 3.x flip phones.",
   "launch_path": "/index.html",
   "type": "privileged",
   "origin": "app://mavis.tomeygeneral.com",
@@ -18,15 +18,19 @@
   },
   "permissions": {
     "systemXHR": {
-      "description": "Connect to your paired MAVIS workstation over local Wi-Fi."
+      "description": "Communicate with the local on-device MAVIS engine on 127.0.0.1:8765."
+    },
+    "device-storage:sdcard": {
+      "access": "readwrite",
+      "description": "Store generated Short videos and compact AI models on microSD."
     }
   },
   "default_locale": "en-US",
   "locales": {
     "en-US": {
       "name": "MAVIS",
-      "subtitle": "Tomey General Studio Remote",
-      "description": "Control your hardware-licensed MAVIS desktop studio from KaiOS over local Wi-Fi."
+      "subtitle": "On-Device Video Studio",
+      "description": "Standalone on-device MAVIS Short video studio for KaiOS 2.5 and 3.x flip phones."
     }
   }
 }
