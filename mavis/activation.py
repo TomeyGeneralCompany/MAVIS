@@ -26,7 +26,7 @@ PRODUCT_ID = "mavis"
 LICENSE_TYPE_PERPETUAL = "perpetual"
 GUMROAD_VERIFY_URL = "https://api.gumroad.com/v2/licenses/verify"
 # Set this to your Gumroad MAVIS product_id once created, or override via MAVIS_GUMROAD_PRODUCT_ID.
-GUMROAD_PRODUCT_ID = ""
+GUMROAD_PRODUCT_ID = "qHZt4evxxbMH_I4zjcNl6g=="
 GUMROAD_MAX_USES = 2
 GUMROAD_RECEIPT_FORMAT = "MAV-GUM1"
 _GUMROAD_KEY_RE = re.compile(r"^[A-Za-z0-9]{8}(?:-[A-Za-z0-9]{8}){3}$")
